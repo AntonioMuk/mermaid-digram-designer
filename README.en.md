@@ -2,16 +2,15 @@
 
 # Mermaid Designer · Visual Editor for Mermaid Diagrams
 
-**Draw it by hand. Ship Mermaid code your repo can track.**
+**Draw and edit diagrams, then export standard Mermaid code.**
 
-Turn the architecture diagram an AI handed you into one you can actually edit, review, and commit.
+Create architecture, flow and sequence diagrams in the browser and turn them into renderable Mermaid text.
 
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Frontend only](https://img.shields.io/badge/stack-HTML%20%2B%20CSS%20%2B%20Vanilla%20JS-2f6fed)
 ![No build](https://img.shields.io/badge/build-none-informational)
 ![Diagram types](https://img.shields.io/badge/diagrams-5%20types-55a37b)
 ![Languages](https://img.shields.io/badge/i18n-7%20languages-c9a24a)
-![Offline ready](https://img.shields.io/badge/offline-ready-8a6fd4)
 
 <sub><a href="README.md">中文</a> · <b>English</b></sub>
 
@@ -19,99 +18,73 @@ Turn the architecture diagram an AI handed you into one you can actually edit, r
 
 ---
 
-## What is this
+## What it is
 
-Mermaid Designer is a visual diagram editor that runs **entirely in your browser**. Drag boxes, connectors and lifelines onto the canvas and it translates them into standard Mermaid syntax. Paste Mermaid code back in and it reconstructs an editable diagram.
+Mermaid Designer is a visual diagram editor that runs entirely in the browser. You create boxes, connectors and lifelines on a canvas, and the app converts them into standard Mermaid syntax. You can also paste Mermaid code and reconstruct it as an editable diagram.
 
-It solves one very specific kind of pain:
+It addresses a few concrete problems:
 
-- You ask an AI for an architecture diagram and get back `flowchart TD`. Renaming one node now means re-laying out the entire graph, so you give up.
-- Hand-writing Mermaid means syntax, indentation, brackets and quotes — one typo and GitHub renders an empty box.
-- Diagrams are scattered across five documents. Nobody in review knows which one is current.
-
-So the design goal fits in one sentence: **draw fast, edit freely, keep it in Git.**
-
-## Why it's worth a try
-
-- **Two-way conversion, not a screenshot tool.** The canvas is the source of truth and Mermaid is just the export format. Import works too, so an AI-generated diagram stays editable.
-- **A project, not a single picture.** One `.mdd` project holds five diagram types with multiple canvas pages each, complete with tabs, auto-layout, undo/redo and unsaved markers — closer to an IDE than a drawing toy.
-- **Nothing gets uploaded.** Pure static frontend: no backend, no analytics, no sign-in. File access goes through browser APIs, so your data stays on your own disk.
-- **No install, no build.** No `npm install`, no bundler output. Clone it and double-click `index.html`, or drop it on GitHub Pages.
-
-<!--
-Screenshot suggestion (uncomment once the image is committed):
-
-<div align="center">
-  <img src="docs/screenshot-canvas.png" alt="Mermaid Designer editing interface" width="880">
-  <br>
-  <sub>Toolbar on top, canvas in the middle, page tabs and status bar at the bottom</sub>
-</div>
--->
+- Changing one node in an AI-generated Mermaid diagram by hand often breaks indentation or connections.
+- Writing Mermaid manually is fragile: brackets, quotes and indentation must all be correct.
+- A design with several diagrams and multiple canvas pages is hard to keep organised across files.
 
 ## Features
 
 | Capability | Details |
 | --- | --- |
-| Five diagram types | Hierarchy, use case, sequence, data flow, framework — enough for everyday architecture and design work |
-| Visual editing | Drag to create, double-click to edit text, drag port dots to connect, drag-select to group, undo/redo |
-| Two-way Mermaid | Export `.md` in one click; import existing Mermaid onto the canvas and keep editing |
-| Multi-page projects | Any number of canvas pages per diagram type; rename tabs, drag to reorder, move left or right |
-| Project file | `.mdd` (JSON) stores every page and view state — safe to commit to a repo |
-| Export | Whole project as a clean `.md` tree; a single page as PNG, `.md`, or Mermaid code on the clipboard |
-| Autosave | Writes straight to disk via the File System Access API where available; auto-saves every 5 minutes once a file is linked, and mirrors every edit to a browser draft that survives a refresh or an accidental close |
-| Auto layout | One-click re-layout for all five types: hierarchy by level, the others by their own rules |
-| Look and language | Light/dark theme; UI available in Chinese, English, Español, Deutsch, 日本語, Ελληνικά and Русский |
+| Five diagram types | Hierarchy, use case, sequence, data flow, framework |
+| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, drag-select to group (sequence diagrams), undo/redo |
+| Two-way Mermaid | Export the current page as Mermaid, or import Mermaid to replace the current page |
+| Multi-page project | Multiple canvas pages per diagram type; rename tabs by double-click, use the context menu, or drag to reorder |
+| Project file | `.mdd` (JSON) stores the project name, every page and canvas view state |
+| Saving | Browsers with the File System Access API can write directly to a chosen folder; the first save creates a project folder and `project-name.mdd` inside it; if subfolders cannot be created, the `.mdd` is saved directly in the chosen folder |
+| Autosave | Every 5 minutes when a project file is linked and write permission is available; failures are reported without blocking editing |
+| Local draft | Every edit is mirrored to a browser draft, so a refresh or accidental close can be recovered |
+| Export | The whole project as per-type Markdown files; the current page as `.png`, `.md`, or Mermaid code on the clipboard |
+| Auto layout | One-click layout for all five diagram types |
+| Appearance and language | Light/dark theme; seven UI languages: Chinese, English, Español, Deutsch, 日本語, Ελληνικά, Русский |
 | Shortcuts | `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Delete`, wheel to zoom |
 
 ## Quick start
 
-### Option 1: open it locally
+The project has no third-party runtime dependencies and no build step.
 
-```bash
-git clone https://github.com/<your-name>/mermaid-digram-designer.git
-cd mermaid-digram-designer
-```
-
-Then double-click `index.html`. No dependencies, no build step.
-
-### Option 2: serve it statically (recommended)
+### Recommended: serve it locally
 
 ```bash
 # Python 3
 python -m http.server 8080
+
 # or Node.js
 npx serve .
 ```
 
-Open `http://localhost:8080`.
+Then open `http://localhost:8080`.
 
-> **Chrome or Edge recommended.** Only browsers with the File System Access API can pick a folder and write to it directly; Firefox and Safari fall back to downloading the project file. Nothing breaks — saving just takes one extra step.
+### Open `index.html` directly
 
-### Option 3: publish it online
+You can also double-click `index.html`. Editing, drawing and export do not require a server, but folder access and clipboard reading may be restricted by the browser on `file://` pages. A local static server gives the complete behaviour.
 
-It's a static site, so GitHub Pages works out of the box:
-
-1. Repository **Settings → Pages**;
-2. Under Source choose `Deploy from a branch`, branch `main`, folder `/ (root)`;
-3. Wait a moment, then visit `https://<your-name>.github.io/mermaid-digram-designer/`.
+> **Chrome or Edge is recommended.** Only browsers with the File System Access API can write directly to a selected folder. Firefox and Safari automatically fall back to downloading the `.mdd` file; choose that file again when opening the project.
 
 ## Five-minute tour
 
-1. **Create a project** — click "Create blank project", or "Create from template" to see a finished example. Give it a name, e.g. `order-service`.
-2. **Pick a diagram type** — the switcher in the top bar moves between the five types; each type has its own canvas pages.
-3. **Place shapes** — the tools on the left of the toolbar are the elements available for the current type. Click one to drop it on the canvas, or right-click empty canvas for a menu. Hierarchy diagrams also offer "Add child node".
-4. **Connect** — hover a shape to reveal its port dots, then drag from one shape to another. Dragging back to the same lifeline creates a self-call (sequence); dragging into empty space keeps creating.
-5. **Edit text** — double-click a shape or connector to edit it; Enter confirms.
-6. **Tidy up** — `Delete` removes the selection, "Auto layout" re-flows the current diagram type, `Ctrl+Z` undoes your regrets.
-7. **Pages** — `+` at the bottom adds a canvas page; double-click a tab to rename it, right-click to delete or move it.
-8. **Save** — `Ctrl+S` asks for a folder the first time and creates a "project name" folder containing a "project name.mdd". Later saves write silently.
-9. **Export** — top-left menu → "Export project to .md". One `.md` per canvas page, folders grouped by diagram type, ready for `git add`.
+1. **Create a project** — open the top-left menu → New project → Blank project or From template, then enter a name.
+2. **Choose a diagram type** — the switcher at the top moves between the five types; each type has its own pages.
+3. **Create shapes** — click an element in the toolbar, or right-click the empty canvas and choose an element. Hierarchy diagrams can also add child nodes.
+4. **Connect shapes** — drag from a shape's edge handle to another shape. In a sequence diagram, dragging back to the same lifeline creates a self-call.
+5. **Edit text** — double-click a shape or connector, type, and press Enter.
+6. **Tidy up** — `Delete` removes the selection, Auto layout reflows the current page, and `Ctrl+Z` undoes changes.
+7. **Manage pages** — use `+` at the bottom to add a page; double-click a tab to rename it, use its context menu to delete or move it, or drag tabs to reorder.
+8. **Save** — press `Ctrl+S`. The first save asks for a folder and creates a project folder containing `project-name.mdd`; later saves write back to that file.
+9. **Export** — top-left menu → Export project to .md, choose a target folder, and Markdown files are generated per diagram type.
 
-### Export layout
+## Export layout
+
+Export project to .md produces a tree based on the current project, for example:
 
 ```
 order-service/
-├── order-service.mdd                # project file — commit it
 ├── Hierarchy/
 │   ├── System layers.md
 │   └── Service dependencies.md
@@ -125,15 +98,19 @@ order-service/
     └── Platform architecture.md
 ```
 
-Folder and file names follow the current UI language; the tree above is what the English UI produces.
+Export folders and default page names follow the current UI language; manually renamed pages keep their names. The `.mdd` project file is created by Save project and is not part of the `.md` export.
 
-Each `.md` is an H1 title plus one mermaid code block, which GitHub, GitLab, Typora, Obsidian and VS Code all render out of the box.
+Each project-export `.md` contains an H1 line with `project / diagram type / page name`, followed by the page's mermaid code block. Exporting a single page as .md writes only the code block, without a heading.
 
-### Importing existing Mermaid
+## Importing Mermaid
 
-Menu → "Import Mermaid into current page…", paste the code (or click "Fill from clipboard"). Confirming **replaces the current page**. The import validates the diagram type: keywords in the code must match the current page type, or it fails and tells you why (pasting `flowchart TD` into a sequence page, for instance). Fenced Markdown blocks are accepted as well.
+Menu → Import Mermaid into page… Paste the code, or click Fill from clipboard. Confirming **replaces the current page**.
 
-Paste this into a **hierarchy** page:
+- Fenced Markdown blocks (```` ```mermaid ````) are accepted.
+- The import validates the diagram type: the code must match the current page type, otherwise the dialog reports a mismatch.
+- Automatic clipboard reading requires browser permission. If it is unavailable, press `Ctrl+V` in the input field; import still works.
+
+Example: import this into a hierarchy page.
 
 ```mermaid
 flowchart TD
@@ -146,110 +123,91 @@ flowchart TD
   n3 -->|reserve stock| n4
 ```
 
-It becomes a hierarchy diagram you can keep dragging around.
+## Diagram types and export format
 
-## Diagram types and Mermaid output
-
-| Diagram | Elements | Connectors | Exported Mermaid |
+| Diagram | Elements | Connectors | Mermaid output |
 | --- | --- | --- | --- |
-| Hierarchy | Node | Parent/child | `flowchart TD` |
-| Use case | Actor, use case, system boundary | Association, include, extend, generalization | `flowchart LR`; actors `([...])`, use cases `((...))`, boundary is canvas-only |
+| Hierarchy | Node | Hierarchy link | `flowchart TD` |
+| Use case | Actor, use case, system boundary | Association, include, extend, generalization | `flowchart LR`; boundaries are canvas-only |
 | Sequence | Lifeline, message, group, divider | Sync/async message, self-call | `sequenceDiagram` (`loop` / `alt` / `par`) |
-| Data flow | External entity, process, data store | Data flow | `flowchart LR`; process `((...))`, store `[(...)]` |
-| Framework | Layer, module | Call, data flow | `flowchart TB` with one subgraph per layer |
-
-## Working with AI
-
-This is where it earns its keep: **the AI drafts, you finish.**
-
-```mermaid
-flowchart LR
-  A["Requirements / code"] --> B["AI writes Mermaid"]
-  B --> C["Paste into Mermaid Designer"]
-  C --> D["Drag to fix layout and wording"]
-  D --> E["Export .md and commit"]
-  E --> F["PR review / GitHub renders it"]
-  F --> A
-```
-
-An AI is bad at making a layout look good, and you shouldn't spend half an hour fixing indentation. Let each side do what it's good at: the model supplies structure and wording, the designer handles layout and consistency, Git handles versions.
+| Data flow | External entity, process, data store | Data flow | `flowchart LR` |
+| Framework | Layer, module | Call, data flow | `flowchart TB` with `subgraph` |
 
 ## Keyboard shortcuts
 
 | Action | Shortcut |
 | --- | --- |
 | Save / save as | `Ctrl+S` / `Ctrl+Shift+S` |
-| Undo / redo | `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) |
+| Undo / redo | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z` also redoes) |
 | Delete selection | `Delete` |
 | Edit selected shape | `Enter`, or double-click |
 | Zoom canvas | Mouse wheel |
-| Pan canvas | Hold space and drag, or drag with the middle mouse button |
-| Clear selection / close overlay | `Esc` |
+| Pan canvas | Hold Space and drag, or drag with the middle mouse button |
+| Clear selection / close menu or dialog | `Esc` |
 | Paste Mermaid code | `Ctrl+V` inside the import dialog |
 
 ## Project layout
 
 ```
 mermaid-digram-designer/
-├── index.html            # app shell, toolbar and canvas container
+├── index.html            # app shell, top bar, toolbar and canvas container
 ├── css/
-│   └── app.css           # all styles and theme variables
+│   └── app.css           # styles, theme variables and responsive rules
 └── js/
-    ├── app.js            # main logic: menus, tabs, zoom, selection, import/export
-    ├── render.js         # SVG rendering layer: shapes, connectors, ports, labels
-    ├── chart-*.js        # per-type model, default template, auto layout and serialization
-    ├── mermaid.js        # Mermaid codec: parser and generator
-    ├── project.js        # project model, .mdd I/O, direct-to-disk writes, draft persistence
-    ├── i18n.js           # i18n runtime (fallback: current locale → English → Chinese)
-    ├── locales/          # de / el / en / es / ja / ru dictionaries
-    └── util.js           # DOM/SVG helpers, geometry, downloads, theme palette
+    ├── app.js            # menus, tabs, zoom, selection, import/export
+    ├── render.js         # SVG rendering layer
+    ├── chart-*.js        # per-type model, default content, auto layout and serialization
+    ├── mermaid.js        # Mermaid parser and generator
+    ├── project.js        # project model, .mdd I/O, folder writes and drafts
+    ├── i18n.js           # i18n runtime
+    ├── locales/          # en / es / de / ja / el / ru dictionaries (Chinese source strings live in code)
+    └── util.js           # DOM/SVG helpers, geometry, downloads and theme helpers
 ```
 
-The architecture is deliberately plain: no framework, no state-management library, no bundler. Every `chart-*.js` implements the same interface (`nodeKinds` / `edgeKinds` / `createDefault` / `autoLayout` / `mermaid`), so adding a diagram type means adding one file that honors that contract.
+The project deliberately uses no framework and no bundler. Diagram types are registered in `TYPES` in `js/project.js` and in the type order in `js/app.js`; a new type must implement the same interface as the existing `chart-*.js` files.
 
-## Browser support
+## Browsers and permissions
 
-| Browser | Editing and export | Direct-to-disk save |
+| Browser | Editing and export | Direct folder writes |
 | --- | --- | --- |
-| Chrome / Edge 86+ | ✅ | ✅ |
-| Other Chromium browsers | ✅ | Depends on the engine version |
-| Firefox | ✅ | ❌ falls back to downloading the `.mdd` |
-| Safari | ✅ | ❌ falls back to downloading the `.mdd` |
+| Chrome / Edge 86+ | Yes | Yes |
+| Other Chromium browsers | Yes | Depends on the engine version |
+| Firefox | Yes | No; saves by downloading the `.mdd` |
+| Safari | Yes | No; saves by downloading the `.mdd` |
 
-Without direct write access, saving downloads the project file and opening it asks you to pick the file again. The workflow still holds together.
+The browser may request permission when you:
 
-## Open-source credits
+- choose a folder or open a project file for the first time;
+- write to the chosen folder for the first time;
+- read the clipboard while importing Mermaid (if it fails, use `Ctrl+V`).
 
-This project has **no third-party runtime dependencies** — no CDN, no external fonts, no analytics. All of it is plain HTML, CSS, JavaScript and SVG. It still wouldn't exist without these open-source projects and open standards, so thanks go to:
-
-- **[Mermaid](https://github.com/mermaid-js/mermaid)** — the syntax target and the reason this tool makes sense. Without Mermaid turning "describe a diagram in text" into a de facto standard, there would be nothing to build. Generated code follows the official syntax and renders in GitHub, GitLab, Obsidian, Typora and other mainstream Mermaid renderers.
-- **[Mermaid Live Editor](https://github.com/mermaid-js/mermaid-live-editor)** — an important reference for the "code is the diagram" interaction model.
-- **[Shields.io](https://shields.io/)** — powers the badges at the top of this README.
-- **[File System Access API](https://developer.mozilla.org/en-US/docs/Web/API/File_System_Access_API)** and **[IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API)** — what lets a pure frontend app read and write local project files and restore drafts across sessions without a backend.
-- **[SVG](https://www.w3.org/TR/SVG2/)** and MDN Web Docs — the foundation for the canvas, connectors, arrow markers and PNG export.
-- **Everyone who contributed dictionary entries or filed issues** — the seven UI languages have been contributed and proofread by the community, and more are welcome.
-
-If you believe some part of this implementation borrows from your project without credit, open an issue and I'll add it.
+Autosave only runs when a project file is already linked and write permission is valid. It does not trigger extra permission prompts; if permission has expired, automatic writing is skipped and the local draft remains.
 
 ## Known limitations
 
-- Only the five diagram types above. `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `mindmap` and friends are rejected at import with a clear message.
-- Sequence groups cover `loop`, `alt` and `par`; `critical`, `break` and similar nesting aren't supported yet.
-- Direct-to-disk saving needs a Chromium-based browser; everything else downloads the file instead.
-- The canvas is free-form: auto layout guarantees structure, not beauty.
+- Only the five diagram types above are supported. `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `mindmap` and similar types are rejected with an explanatory message.
+- Sequence groups support `loop`, `alt` and `par`; other nesting types such as `critical` and `break` are not supported.
+- Direct folder writes require a Chromium-based browser; other browsers fall back to downloads.
+- The canvas is free-form; auto layout preserves structure, not aesthetics.
+- Clipboard reading depends on the browser and on whether the page is served from `file://` or `http(s)`.
 
-## Contributing
+## Feedback and translations
 
-- Bugs and ideas: open an issue, ideally with reproduction steps and the Mermaid snippet that triggers the problem.
-- Code: fork → branch → change → PR. Please keep the existing style (vanilla JS, IIFE modules, no build). New diagram types should implement the shared `chart-*` interface.
-- Translations: add or complete a dictionary under `js/locales/`; missing keys fall back to English automatically.
+- Open an issue for bugs or suggestions, ideally with reproduction steps.
+- UI strings live in `js/locales/`; Chinese source strings are in the code. Missing entries fall back to English.
+
+## Third-party references
+
+There are no third-party runtime dependencies, CDN assets, external fonts or analytics. These standards, APIs and tools are relevant to the implementation:
+
+- **Mermaid** — the syntax target for parsing and generation.
+- **File System Access API, IndexedDB and SVG** — local file writes, project handle storage and draft recovery, canvas rendering and PNG export.
+- **Shields.io** — the badges at the top of this README.
 
 ## License
 
-The repository doesn't ship a `LICENSE` file yet. Before publishing, pick a license (MIT or Apache-2.0, for example) and add it to the repo; until then, please contact the author before redistributing or using it commercially.
+This project is released under the MIT License. See [LICENSE](LICENSE) for the full text.
 
 ---
 
-<div align="center">
-<sub>If this tool saved you some layout time, a ⭐ star is appreciated.</sub>
-</div>
+<sub>UI languages, shortcuts and save behaviour follow the current implementation.</sub>
