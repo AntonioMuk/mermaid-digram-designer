@@ -1,0 +1,2974 @@
+(function (global) {
+  'use strict';
+
+  var U = global.U;
+  var Charts = global.Charts;
+  var Render = global.Render;
+  var Codec = global.MermaidCodec;
+  var Project = global.Project;
+  var I18n = global.I18n;
+  var S = Charts.sequence;
+
+  var ACCENT = '#2f6fed';
+
+  function accentColor() {
+    return (U.palette && U.palette().accent) || ACCENT;
+  }
+
+  function themeLabel() {
+    return I18n.t(U.theme() === 'dark' ? '主题：黑暗' : '主题：明亮');
+  }
+
+  var THEME_ICONS = {
+    light: '<circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10h1.8M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    dark: '<path d="M16.2 12.3A6.6 6.6 0 0 1 7.7 3.8 6.9 6.9 0 1 0 16.2 12.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
+  };
+
+  function setThemeLabel() {
+    if (refs.themeLabel) refs.themeLabel.textContent = themeLabel();
+    else if (refs.btnTheme) refs.btnTheme.setAttribute('aria-label', themeLabel());
+  }
+
+  function applyTheme(name) {
+    U.setTheme(name);
+    var resolved = U.theme();
+    document.documentElement.setAttribute('data-theme', resolved);
+    if (refs.themeIcon) refs.themeIcon.innerHTML = THEME_ICONS[resolved] || THEME_ICONS.light;
+    if (refs.btnTheme) refs.btnTheme.title = resolved === 'dark' ? '切换到明亮主题' : '切换到黑暗主题';
+    setThemeLabel();
+    try {
+      localStorage.setItem('mermaid-designer:theme', resolved);
+    } catch (e) {
+      /* storage may be unavailable */
+    }
+  }
+
+  function switchTheme() {
+    var next = U.theme() === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    Render.syncMarkers();
+    renderAll();
+    toast(next === 'dark' ? '已切换为黑暗主题' : '已切换为明亮主题');
+  }
+
+  var type = 'sequence';
+  var state = null;
+  var project = null;        // 当前打开的工程，所有编辑都围绕它展开
+  var location = null;       // 工程文件位置：{ file, fileName, dirName, rootName, downloadOnly }
+  var currentPageId = null;  // 当前画布页 id，state 始终指向该页的 state
+  var saveBusy = false;
+  var savingSince = 0;
+  var savingHideTimer = null;
+  var dragPageId = null;
+  var sel = null;
+  var histories = {};        // 以页 id 为键，每页独立撤销/重做
+  var editing = null;
+  var drag = null;
+  var preview = null;
+  var hover = null;
+  var lastTap = null;
+  var spaceDown = false;
+  var saveTimer = null;
+  var tipTimer = null;
+  var showActivation = localStorage.getItem('mermaid-designer:activation') !== '0';
+
+  var refs = {};
+
+  function $(id) { return document.getElementById(id); }
+
+  function init() {
+    refs.wrap = $('canvas-wrap');
+    refs.svg = $('canvas');
+    refs.viewport = $('viewport');
+    refs.defs = $('canvas-defs');
+    refs.menu = $('context-menu');
+    refs.editorLayer = $('editor-layer');
+    refs.tip = $('canvas-tip');
+    refs.modalRoot = $('modal-root');
+    refs.typeSwitch = $('type-switch');
+    refs.createTools = $('create-tools');
+    refs.count = $('status-count');
+    refs.btnUndo = $('btn-undo');
+    refs.btnRedo = $('btn-redo');
+    refs.btnDelete = $('btn-delete');
+    refs.btnLayout = $('btn-layout');
+    refs.btnTheme = $('btn-theme');
+    refs.themeIcon = $('theme-icon');
+    refs.themeLabel = $('theme-label');
+    refs.activationToggle = $('activation-toggle');
+    refs.chkActivation = $('chk-activation');
+    refs.btnZoomReset = $('btn-zoom-reset');
+    refs.zoomLabel = $('zoom-label');
+    refs.toolbar = $('toolbar');
+    refs.projectName = $('project-name');
+    refs.projectStar = $('project-star');
+    refs.projectPath = $('project-path');
+    refs.emptyState = $('empty-state');
+    refs.pagebar = $('pagebar');
+    refs.pageTabs = $('page-tabs');
+    refs.statusProject = $('status-project');
+    refs.statusProgress = $('status-progress');
+    refs.btnAppMenu = $('btn-app-menu');
+    refs.btnLang = $('btn-lang');
+    refs.langCode = $('lang-code');
+
+    refs.layers = {
+      groups: $('layer-groups'),
+      activation: $('layer-activation'),
+      edges: $('layer-edges'),
+      nodes: $('layer-nodes'),
+      overlay: $('layer-overlay')
+    };
+
+    document.documentElement.lang = I18n.current() === 'zh' ? 'zh-CN' : I18n.current();
+    Render.ensureDefs(refs.svg);
+    applyTheme(localStorage.getItem('mermaid-designer:theme') || 'light');
+    Render.syncMarkers();
+    buildTypeSwitch();
+    bindEvents();
+    applyChromeI18n();
+    restoreSession();
+    setInterval(autoSaveTick, Project.AUTOSAVE_MS);
+  }
+
+  /* ---------------- state ---------------- */
+
+  function currentPage() {
+    if (!project) return null;
+    var pages = project.pages[type] || [];
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].id === currentPageId) return pages[i];
+    }
+    return null;
+  }
+
+  function pageById(id) {
+    if (!project) return null;
+    var pages = project.pages[type] || [];
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].id === id) return pages[i];
+    }
+    return null;
+  }
+
+  // 替换整页状态（撤销/重做、导入、清空）时必须同步回工程里的页对象
+  function replaceState(next) {
+    state = next;
+    if (!state.view) state.view = { x: 0, y: 0, k: 1 };
+    var page = currentPage();
+    if (page) page.state = state;
+  }
+
+  function persistDraft() {
+    if (!project) return;
+    Project.saveDraft(project, location);
+  }
+
+  function flushSave() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    persistDraft();
+  }
+
+  function saveState() {
+    if (!project) return;
+    var page = currentPage();
+    if (page) page.dirty = true;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 260);
+    updateDirtyUI();
+  }
+
+  // 工程级结构变更（改名、页顺序、增删页）不污染单页内容，只标工程脏
+  function touchStructure() {
+    if (!project) return;
+    project.structureDirty = true;
+    persistDraft();
+    updateDirtyUI();
+  }
+
+  function pushUndo() {
+    if (!state || !currentPageId) return;
+    var h = histories[currentPageId] || (histories[currentPageId] = { undo: [], redo: [] });
+    h.undo.push(JSON.stringify(state));
+    if (h.undo.length > 80) h.undo.shift();
+    h.redo.length = 0;
+    updateHistoryButtons();
+  }
+
+  function updateHistoryButtons() {
+    var h = histories[currentPageId] || { undo: [], redo: [] };
+    refs.btnUndo.disabled = !project || !h.undo.length;
+    refs.btnRedo.disabled = !project || !h.redo.length;
+  }
+
+  function undo() {
+    var h = histories[currentPageId];
+    if (!h || !h.undo.length) return;
+    h.redo.push(JSON.stringify(state));
+    replaceState(JSON.parse(h.undo.pop()));
+    sel = null;
+    cancelEditorSilently();
+    renderAll();
+    saveState();
+    updateHistoryButtons();
+  }
+
+  function redo() {
+    var h = histories[currentPageId];
+    if (!h || !h.redo.length) return;
+    h.undo.push(JSON.stringify(state));
+    replaceState(JSON.parse(h.redo.pop()));
+    sel = null;
+    cancelEditorSilently();
+    renderAll();
+    saveState();
+    updateHistoryButtons();
+  }
+
+  function mutate(fn) {
+    pushUndo();
+    fn(state);
+    renderAll();
+    saveState();
+  }
+
+  /* ---------------- type switch ---------------- */
+
+  function buildTypeSwitch() {
+    var order = ['hierarchy', 'usecase', 'framework', 'dfd', 'sequence'];
+    refs.typeSwitch.innerHTML = '';
+    order.forEach(function (key) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'type-btn';
+      btn.textContent = I18n.t(Charts[key].name);
+      btn.setAttribute('data-type', key);
+      refs.typeSwitch.appendChild(btn);
+    });
+  }
+
+  function setType(nextType, opts) {
+    if (!project) {
+      setProjectUI();
+      return;
+    }
+    opts = opts || {};
+    flushSave();
+    type = nextType;
+    var pages = project.pages[type] || (project.pages[type] = []);
+    if (!pages.length) {
+      pages.push(Project.makePage(type, Project.typeName(type) + ' 1', false));
+      project.structureDirty = true;
+    }
+    var wanted = opts.pageId || project.lastActive[type];
+    var page = null;
+    pages.forEach(function (p) { if (p.id === wanted) page = p; });
+    if (!page) page = pages[0];
+    project.lastActive[type] = page.id;
+    project.active = { type: type, pageId: page.id };
+
+    Array.prototype.forEach.call(refs.typeSwitch.children, function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-type') === type);
+    });
+
+    activatePage(page);
+    if (opts.fresh) {
+      requestAnimationFrame(function () { fitView(true); });
+    }
+  }
+
+  function activatePage(page) {
+    currentPageId = page.id;
+    state = page.state;
+    if (!state.view) state.view = { x: 0, y: 0, k: 1 };
+    histories[page.id] = histories[page.id] || { undo: [], redo: [] };
+    sel = null;
+    preview = null;
+    hover = null;
+    lastTap = null;
+    drag = null;
+    cancelEditorSilently();
+    hideMenu();
+    setProjectUI();
+    buildCreateTools();
+    buildPageTabs();
+    updateUI();
+    renderAll();
+    updateDirtyUI();
+    persistDraft();
+  }
+
+  // 无工程时：隐藏类型选项卡与工具栏，只显示居中的创建入口
+  function setProjectUI() {
+    var has = !!project;
+    refs.typeSwitch.hidden = !has;
+    refs.toolbar.hidden = !has;
+    refs.pagebar.hidden = !has;
+    refs.emptyState.hidden = has;
+    refs.wrap.hidden = !has;
+    // 未打开工程时标题栏不显示撤销/重做及其分隔符
+    refs.btnUndo.hidden = !has;
+    refs.btnRedo.hidden = !has;
+    var topSep = $('top-actions-sep');
+    if (topSep) topSep.hidden = !has;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-project-only]'), function (btn) {
+      btn.disabled = !has;
+    });
+    if (!has) {
+      if (refs.statusProgress) refs.statusProgress.hidden = true;
+      refs.pageTabs.innerHTML = '';
+      refs.count.textContent = '';
+      Render.clear(refs.layers);
+    }
+    updateUI();
+    updateDirtyUI();
+  }
+
+  /* ---------------- page tabs ---------------- */
+
+  function buildPageTabs() {
+    refs.pageTabs.innerHTML = '';
+    if (!project) return;
+    var pages = project.pages[type] || [];
+    pages.forEach(function (page) {
+      var tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'page-tab' + (page.id === currentPageId ? ' is-active' : '');
+      tab.setAttribute('data-page', page.id);
+      tab.draggable = true;
+      tab.title = page.name;
+      var label = document.createElement('span');
+      label.className = 'tab-name';
+      label.textContent = page.name;
+      var star = document.createElement('span');
+      star.className = 'tab-star';
+      star.textContent = '*';
+      star.hidden = !page.dirty;
+      tab.appendChild(label);
+      tab.appendChild(star);
+      refs.pageTabs.appendChild(tab);
+    });
+    updateDirtyUI();
+  }
+
+  function switchPage(id) {
+    if (!project || id === currentPageId) return;
+    var page = pageById(id);
+    if (!page) return;
+    setType(type, { pageId: id });
+  }
+
+  function addPage() {
+    if (!project) return;
+    var pages = project.pages[type];
+    var name = Project.uniquePageName(pages, Project.typeName(type) + ' ' + (pages.length + 1));
+    var page = Project.makePage(type, name, false);
+    pages.push(page);
+    touchStructure();
+    setType(type, { pageId: page.id, fresh: true });
+    toast(I18n.t('已新建画布页「%s」', page.name));
+  }
+
+  function renamePage(id) {
+    var page = pageById(id);
+    if (!page) return;
+    promptText({
+      title: '重命名画布页',
+      label: '页名称',
+      value: page.name,
+      onOk: function (name) {
+        page.name = Project.uniquePageName(project.pages[type], name, page.id);
+        page.dirty = true;
+        touchStructure();
+        buildPageTabs();
+        toast(I18n.t('已重命名为「%s」', page.name));
+      }
+    });
+  }
+
+  function movePage(id, dir) {
+    var pages = project.pages[type];
+    var index = -1;
+    pages.forEach(function (p, i) { if (p.id === id) index = i; });
+    var target = index + dir;
+    if (index < 0 || target < 0 || target >= pages.length) return;
+    var item = pages.splice(index, 1)[0];
+    pages.splice(target, 0, item);
+    touchStructure();
+    buildPageTabs();
+  }
+
+  function reorderPage(id, targetId, before) {
+    var pages = project.pages[type];
+    if (id === targetId) return;
+    var from = -1;
+    var to = -1;
+    pages.forEach(function (p, i) {
+      if (p.id === id) from = i;
+      if (p.id === targetId) to = i;
+    });
+    if (from < 0 || to < 0) return;
+    var item = pages.splice(from, 1)[0];
+    pages.forEach(function (p, i) { if (p.id === targetId) to = i; });
+    var index = before ? to : to + 1;
+    pages.splice(index, 0, item);
+    touchStructure();
+    buildPageTabs();
+  }
+
+  function deletePage(id) {
+    var pages = project.pages[type];
+    if (pages.length <= 1) {
+      toast('每类图表至少保留一页画布');
+      return;
+    }
+    var page = pageById(id);
+    if (!page) return;
+    var body = document.createElement('p');
+    body.className = 'empty-note';
+    body.textContent = I18n.t('将删除画布页「%s」，页内所有图形与连线一并移除，此操作不可撤销。', page.name);
+    openModal({
+      title: '删除画布页',
+      small: true,
+      body: body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '删除',
+          danger: true,
+          onClick: function (close) {
+            close();
+            var index = pages.indexOf(page);
+            pages.splice(index, 1);
+            delete histories[id];
+            if (currentPageId === id) {
+              var next = pages[Math.min(index, pages.length - 1)];
+              setType(type, { pageId: next.id });
+            }
+            touchStructure();
+            buildPageTabs();
+            toast(I18n.t('已删除画布页「%s」', page.name));
+          }
+        }
+      ]
+    });
+  }
+
+  function pageMenu(page) {
+    var pages = project.pages[type];
+    var index = pages.indexOf(page);
+    return [
+      { label: '切换到此页', action: function () { switchPage(page.id); } },
+      { label: '重命名', action: function () { renamePage(page.id); } },
+      { sep: true },
+      { label: '左移', disabled: index <= 0, action: function () { movePage(page.id, -1); } },
+      { label: '右移', disabled: index >= pages.length - 1, action: function () { movePage(page.id, 1); } },
+      { sep: true },
+      { label: '新建画布页', action: addPage },
+      { label: '删除该页', danger: true, disabled: pages.length <= 1, action: function () { deletePage(page.id); } }
+    ];
+  }
+
+  function bindPageTabs() {
+    refs.pageTabs.addEventListener('click', function (e) {
+      var tab = e.target.closest('[data-page]');
+      if (tab) switchPage(tab.getAttribute('data-page'));
+    });
+    refs.pageTabs.addEventListener('dblclick', function (e) {
+      var tab = e.target.closest('[data-page]');
+      if (tab) renamePage(tab.getAttribute('data-page'));
+    });
+    refs.pageTabs.addEventListener('contextmenu', function (e) {
+      var tab = e.target.closest('[data-page]');
+      if (!tab) return;
+      e.preventDefault();
+      var page = pageById(tab.getAttribute('data-page'));
+      if (page) showMenu(pageMenu(page), e.clientX, e.clientY);
+    });
+    refs.pageTabs.addEventListener('dragstart', function (e) {
+      var tab = e.target.closest('[data-page]');
+      if (!tab) return;
+      dragPageId = tab.getAttribute('data-page');
+      tab.classList.add('is-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', dragPageId); } catch (err) { /* ignore */ }
+      }
+    });
+    refs.pageTabs.addEventListener('dragover', function (e) {
+      if (!dragPageId) return;
+      var tab = e.target.closest('[data-page]');
+      if (!tab) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      clearDropMarks();
+      var rect = tab.getBoundingClientRect();
+      var before = e.clientX < rect.left + rect.width / 2;
+      tab.classList.add(before ? 'is-drop-before' : 'is-drop-after');
+      tab.setAttribute('data-drop', before ? 'before' : 'after');
+    });
+    refs.pageTabs.addEventListener('drop', function (e) {
+      if (!dragPageId) return;
+      var tab = e.target.closest('[data-page]');
+      if (!tab) return;
+      e.preventDefault();
+      var targetId = tab.getAttribute('data-page');
+      var before = tab.getAttribute('data-drop') !== 'after';
+      reorderPage(dragPageId, targetId, before);
+      clearDragState();
+    });
+    refs.pageTabs.addEventListener('dragend', clearDragState);
+    $('btn-add-page').addEventListener('click', addPage);
+  }
+
+  function clearDropMarks() {
+    Array.prototype.forEach.call(refs.pageTabs.children, function (tab) {
+      tab.classList.remove('is-drop-before', 'is-drop-after');
+      tab.removeAttribute('data-drop');
+    });
+  }
+
+  function clearDragState() {
+    dragPageId = null;
+    clearDropMarks();
+    Array.prototype.forEach.call(refs.pageTabs.children, function (tab) {
+      tab.classList.remove('is-dragging');
+    });
+  }
+
+  function updateDirtyUI() {
+    if (!refs.projectName) return;
+    var has = !!project;
+    if (refs.statusProject) refs.statusProject.hidden = !has;
+    refs.projectName.textContent = has ? project.name : '未打开工程';
+    refs.projectName.title = has ? '双击重命名工程' : '';
+    refs.projectStar.hidden = !has || !Project.anyDirty(project);
+    var pathText = has ? Project.describeLocation(location) : '';
+    refs.projectPath.textContent = pathText;
+    refs.projectPath.title = pathText;
+    Array.prototype.forEach.call(refs.pageTabs.children, function (tab) {
+      var page = pageById(tab.getAttribute('data-page'));
+      var star = tab.querySelector('.tab-star');
+      if (star) star.hidden = !(page && page.dirty);
+      tab.classList.toggle('is-dirty', !!(page && page.dirty));
+    });
+  }
+
+  /* ---------------- project lifecycle ---------------- */
+
+  function openProjectObject(next, loc, fitWhenUntouched) {
+    project = next;
+    location = loc;
+    if (!loc || !loc.file) Project.clearHandle();
+    histories = {};
+    sel = null;
+    preview = null;
+    hover = null;
+    drag = null;
+    cancelEditorSilently();
+    hideMenu();
+    setType(project.active.type, { pageId: project.active.pageId, fresh: false });
+    var page = currentPage();
+    var v = page && page.state.view;
+    if (fitWhenUntouched && (!v || (v.k === 1 && v.x === 0 && v.y === 0))) {
+      requestAnimationFrame(function () { fitView(true); });
+    }
+  }
+
+  function confirmUnsaved(next) {
+    if (!project || !Project.anyDirty(project)) {
+      next();
+      return;
+    }
+    var body = document.createElement('p');
+    body.className = 'empty-note';
+    body.textContent = I18n.t('工程「%s」还有未保存的更改。', project.name);
+    openModal({
+      title: '未保存的更改',
+      small: true,
+      body: body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '不保存',
+          danger: true,
+          onClick: function (close) {
+            close();
+            next();
+          }
+        },
+        {
+          label: '保存并继续',
+          primary: true,
+          onClick: function (close) {
+            saveProject(false).then(function (ok) {
+              if (!ok) return;
+              close();
+              next();
+            });
+          }
+        }
+      ]
+    });
+  }
+
+  function newProjectFlow(fromTemplate) {
+    confirmUnsaved(function () {
+      promptText({
+        title: fromTemplate ? '从模板创建工程' : '创建空白工程',
+        label: '工程名称',
+        value: I18n.t(fromTemplate ? '示例工程' : '未命名工程'),
+        hint: fromTemplate
+          ? '每类图表自动创建一页示例画布，可直接编辑。首次保存时会要求选择工程目录。'
+          : '每类图表自动创建一页空白画布，可在底部页签继续添加。首次保存时会要求选择工程目录。',
+        onOk: function (name) {
+          openProjectObject(Project.createProject(name, fromTemplate), null, true);
+          toast(fromTemplate ? '已从模板创建工程，每类图表各一页示例' : I18n.t('已创建空白工程「%s」', project.name));
+        }
+      });
+    });
+  }
+
+  function renameProject() {
+    if (!project) return;
+    promptText({
+      title: '重命名工程',
+      label: '工程名称',
+      value: project.name,
+      hint: '工程目录与 .mdd 文件名不会自动改名；如需让文件名与名称一致，请使用「另存为」保存到新位置。',
+      onOk: function (name) {
+        project.name = Project.sanitize(name);
+        touchStructure();
+        updateDirtyUI();
+        toast(I18n.t('工程已重命名为「%s」', project.name));
+      }
+    });
+  }
+
+  function openProjectFlow() {    confirmUnsaved(function () {
+      (async function () {
+        try {
+          var picked = await Project.pickProjectFile();
+          if (!picked) return;
+          var next = Project.parseProject(picked.text);
+          var loc = {
+            file: picked.handle || null,
+            fileName: picked.fileName,
+            dirName: picked.dirName || '',
+            rootName: '',
+            downloadOnly: !picked.handle
+          };
+          openProjectObject(next, loc, false);
+          toast(I18n.t('已打开工程「%s」', next.name));
+        } catch (err) {
+          if (Project.isCancel(err)) return;
+          toast(I18n.t('打开失败：%s', err && err.message ? err.message : err));
+        }
+      })();
+    });
+  }
+
+  function closeProjectFlow() {
+    if (!project) return;
+    confirmUnsaved(function () {
+      cancelEditorSilently();
+      hideMenu();
+      closeModal();
+      project = null;
+      location = null;
+      state = null;
+      currentPageId = null;
+      histories = {};
+      sel = null;
+      preview = null;
+      hover = null;
+      drag = null;
+        Project.clearDraft();
+      Project.clearHandle();
+      setProjectUI();
+      toast('已关闭工程');
+    });
+  }
+
+  function saveProject(saveAs, silent) {
+    if (!project || saveBusy) return Promise.resolve(false);
+    if (editing) commitEditor();
+    flushSave();
+    saveBusy = true;
+    setSaving(true);
+    updateDirtyUI();
+    return (async function () {
+      try {
+        if (!saveAs && location && location.file) {
+          // 刷新后句柄已恢复，但写入权限可能需要用户手势确认一次
+          var allowed = await Project.ensurePermission(location);
+          if (!allowed) {
+            var denied = new Error('未获得该工程文件的写入权限');
+            denied.name = 'NotAllowedError';
+            throw denied;
+          }
+          await Project.saveToLocation(project, location);
+          await Project.saveHandle(location);
+        } else if (Project.canUseFS()) {
+          // 新工程首次保存、另存为、或句柄已失效：要求选择目录
+          location = await Project.chooseLocation(project);
+          location.permission = 'granted';
+          await Project.saveToLocation(project, location);
+          await Project.saveHandle(location);
+        } else {
+          var fileName = Project.sanitize(project.name) + '.mdd';
+          U.downloadText(fileName, JSON.stringify(Project.serialize(project), null, 2), 'application/json;charset=utf-8');
+          location = { file: null, fileName: fileName, dirName: '', rootName: '', downloadOnly: true };
+          await Project.clearHandle();
+        }
+        Project.clearDirty(project);
+        if (project.legacy) {
+          // 旧版画布成功保存一次后不再重复导入
+          project.legacy = false;
+          try {
+            localStorage.setItem('mermaid-designer-v3:legacy-migrated', '1');
+          } catch (e) { /* ignore */ }
+        }
+        persistDraft();
+        if (!silent) {
+          var where = Project.describeLocation(location);
+          toast(location.flat
+            ? I18n.t('已保存：%s（该目录不允许创建工程文件夹，已直接保存工程文件）', where)
+            : I18n.t('已保存：%s', where));
+        }
+        return true;
+      } catch (err) {
+        if (!Project.isCancel(err)) {
+          showSaveError(err, silent);
+        }
+        return false;
+      } finally {
+        saveBusy = false;
+        setSaving(false);
+        updateDirtyUI();
+      }
+    })();
+  }
+
+  // 保存时的状态条：至少显示一小段时间，避免快速写盘时一闪而过
+  function setSaving(active) {
+    if (!refs.statusProgress) return;
+    if (active) {
+      savingSince = Date.now();
+      if (savingHideTimer) {
+        clearTimeout(savingHideTimer);
+        savingHideTimer = null;
+      }
+      refs.statusProgress.hidden = false;
+      return;
+    }
+    var wait = Math.max(0, 420 - (Date.now() - savingSince));
+    if (savingHideTimer) clearTimeout(savingHideTimer);
+    savingHideTimer = setTimeout(function () {
+      savingHideTimer = null;
+      if (!saveBusy) {
+        refs.statusProgress.hidden = true;
+        updateDirtyUI();
+      }
+    }, wait);
+  }
+
+  // 写盘失败时的恢复通道：换目录重试，或直接下载 .mdd，避免用户内容无法落盘
+  function showSaveError(err, silent) {
+    if (silent) {
+      toast(I18n.t('自动保存失败：%s', Project.friendlyError(err)));
+      return;
+    }
+    var body = document.createElement('div');
+    var note = document.createElement('p');
+    note.className = 'empty-note';
+    note.textContent = I18n.t('无法写入所选位置：%s。可以换一个普通文件夹（如 D 盘下的自建目录）重试，或直接下载工程文件保存到本机。', Project.friendlyError(err));
+    body.appendChild(note);
+    openModal({
+      title: '保存失败',
+      small: true,
+      body: body,
+      actions: [
+        { label: '取消' },
+        { label: '重新选择目录', onClick: function (close) { close(); saveProject(true); } },
+        {
+          label: '下载工程文件',
+          primary: true,
+          onClick: function (close) {
+            close();
+            downloadProjectFile();
+          }
+        }
+      ]
+    });
+  }
+
+  function downloadProjectFile() {
+    if (!project) return;
+    var fileName = Project.sanitize(project.name) + '.mdd';
+    U.downloadText(fileName, JSON.stringify(Project.serialize(project), null, 2), 'application/json;charset=utf-8');
+    location = { file: null, fileName: fileName, dirName: '', rootName: '', downloadOnly: true };
+    Project.clearDirty(project);
+    persistDraft();
+    updateDirtyUI();
+    toast(I18n.t('已下载工程文件「%s」，之后可用「打开工程」继续编辑', fileName));
+  }
+
+  function autoSaveTick() {
+    if (!project) return;
+    persistDraft();
+    if (!Project.anyDirty(project) || saveBusy) return;
+    if (location && location.file && location.permission !== 'prompt' && location.permission !== 'denied') {
+      saveProject(false, true);
+    } else {
+      // 尚未关联文件、或需要用户手势授权时，只保留草稿，避免打断操作
+      updateDirtyUI();
+    }
+  }
+
+  function exportMdFlow() {
+    if (!project) return;
+    if (editing) commitEditor();
+    flushSave();
+    (async function () {
+      try {
+        var direct = Project.canUseFS();
+        var result = direct ? await Project.exportToDirectory(project) : Project.exportByDownload(project);
+        var message = direct
+          ? I18n.t('已导出 %s 个 md 文件到目录「%s」', result.count, result.dirName)
+          : I18n.t('已下载 %s 个 md 文件（当前浏览器不支持写目录，文件名已带工程与图表类型前缀）', result.count);
+        if (!result.skipped.length) {
+          toast(message);
+          return;
+        }
+        var body = document.createElement('div');
+        var note = document.createElement('p');
+        note.className = 'empty-note';
+        note.textContent = I18n.t('%s，以下页面导出失败：', message);
+        body.appendChild(note);
+        var list = document.createElement('pre');
+        list.className = 'code-area';
+        list.style.whiteSpace = 'pre-wrap';
+        list.textContent = result.skipped.join('\n');
+        body.appendChild(list);
+        openModal({ title: '导出结果', small: true, body: body, actions: [{ label: '知道了', primary: true }] });
+      } catch (err) {
+        if (Project.isCancel(err)) return;
+        if (!Project.canUseFS()) {
+          toast(I18n.t('导出失败：%s', Project.friendlyError(err)));
+          return;
+        }
+        var failBody = document.createElement('div');
+        var failNote = document.createElement('p');
+        failNote.className = 'empty-note';
+        failNote.textContent = I18n.t('无法写入所选目录：%s。可以改为下载全部 md 文件（文件名会带上工程与图表类型前缀）。', Project.friendlyError(err));
+        failBody.appendChild(failNote);
+        openModal({
+          title: '导出失败',
+          small: true,
+          body: failBody,
+          actions: [
+            { label: '取消' },
+            {
+              label: '改为下载',
+              primary: true,
+              onClick: function (close) {
+                close();
+                var fallback = Project.exportByDownload(project);
+                toast(fallback.skipped.length
+                  ? I18n.t('已下载 %s 个文件，%s 页导出失败', fallback.count, fallback.skipped.length)
+                  : I18n.t('已下载 %s 个 md 文件', fallback.count));
+              }
+            }
+          ]
+        });
+      }
+    })();
+  }
+
+  async function restoreSession() {
+    var draft = Project.loadDraft();
+    if (!draft) {
+      await Project.clearHandle();
+      var legacy = Project.legacyProject();
+      if (legacy) {
+        openProjectObject(legacy, null, true);
+        toast('检测到旧版画布，已整理为工程「历史画布」，保存后即可继续使用');
+        return;
+      }
+      setProjectUI();
+      return;
+    }
+    // 恢复 IndexedDB 中持久化的文件句柄，刷新后保存无需重新选目录
+    var stored = null;
+    if (draft.location && !draft.location.downloadOnly) {
+      try {
+        stored = await Project.loadHandle();
+      } catch (e) {
+        stored = null;
+      }
+      if (stored) {
+        draft.location.file = stored.file;
+        draft.location.fileName = stored.fileName || draft.location.fileName;
+        draft.location.dirName = stored.dirName || draft.location.dirName || '';
+        draft.location.rootName = stored.rootName || '';
+        draft.location.flat = stored.flat;
+        draft.location.permission = stored.permission;
+        draft.location.restored = true;
+      }
+    }
+    openProjectObject(draft.project, draft.location, false);
+    if (Project.anyDirty(project)) toast('已恢复上次未保存的工程草稿');
+    if (stored && stored.permission !== 'granted') {
+      toast('已恢复工程与文件位置，保存时确认一次写入权限即可');
+    }
+  }
+
+  function promptText(options) {
+    var wrap = document.createElement('div');
+    var field = document.createElement('div');
+    field.className = 'form-field';
+    var label = document.createElement('label');
+    label.className = 'form-label';
+    label.textContent = options.label || '名称';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'form-input';
+    input.value = options.value || '';
+    input.spellcheck = false;
+    field.appendChild(label);
+    field.appendChild(input);
+    wrap.appendChild(field);
+    if (options.hint) {
+      var hint = document.createElement('p');
+      hint.className = 'empty-note';
+      hint.textContent = options.hint;
+      wrap.appendChild(hint);
+    }
+    var errBox = document.createElement('div');
+    errBox.className = 'form-error';
+    errBox.hidden = true;
+    wrap.appendChild(errBox);
+    openModal({
+      title: options.title,
+      small: true,
+      body: wrap,
+      actions: [
+        { label: '取消' },
+        {
+          label: options.okLabel || '确定',
+          primary: true,
+          onClick: function (close) {
+            var value = input.value.trim();
+            if (!value) {
+              errBox.textContent = '名称不能为空';
+              errBox.hidden = false;
+              input.focus();
+              return;
+            }
+            close();
+            options.onOk(value);
+          }
+        }
+      ]
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var value = input.value.trim();
+      if (!value) {
+        errBox.textContent = '名称不能为空';
+        errBox.hidden = false;
+        return;
+      }
+      closeModal();
+      options.onOk(value);
+    });
+    setTimeout(function () { input.focus(); input.select(); }, 30);
+  }
+
+  function buildCreateTools() {
+    refs.createTools.innerHTML = '';
+    var chart = Charts[type];
+    if (type === 'sequence') {
+      refs.createTools.appendChild(createButton('participant', I18n.t('参与者')));
+      return;
+    }
+    Object.keys(chart.nodeKinds).forEach(function (kind) {
+      var cfg = chart.nodeKinds[kind];
+      refs.createTools.appendChild(createButton(kind, I18n.t(cfg.label)));
+    });
+  }
+
+  var CREATE_ICONS = {
+    hier: '<rect x="6.4" y="3" width="7.2" height="4.6" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 7.6v3.2M10 10.8H5.6v3.2M10 10.8h4.4v3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="3" y="14" width="5.2" height="3.6" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11.8" y="14" width="5.2" height="3.6" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    actor: '<circle cx="10" cy="5.4" r="2.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 8v6M10 10.2 6.8 12.4M10 10.2l3.2 2.2M10 14l-2.6 3M10 14l2.6 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+    usecase: '<ellipse cx="10" cy="10" rx="7" ry="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    boundary: '<rect x="2.6" y="4.2" width="14.8" height="11.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2.4"/>',
+    entity: '<rect x="3" y="5" width="14" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    process: '<circle cx="10" cy="10" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 10h6.8M10 6.6v6.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>',
+    store: '<ellipse cx="10" cy="5" rx="6.2" ry="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 5v10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2V5M3.8 10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    layer: '<rect x="2.8" y="3.4" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="8.2" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="13" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    module: '<rect x="3.4" y="5.2" width="13.2" height="9.6" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 9h6M7 11.4h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>',
+    participant: '<rect x="6.6" y="2.8" width="6.8" height="3.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4v10.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 2.2"/>'
+  };
+
+  function createButton(kind, label) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'create-btn';
+    btn.setAttribute('data-create', kind);
+    var icon = document.createElement('span');
+    icon.className = 'create-icon';
+    icon.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">' +
+      (CREATE_ICONS[kind] || '<path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>') +
+      '</svg>';
+    var text = document.createElement('span');
+    text.className = 'label';
+    text.textContent = label;
+    btn.appendChild(icon);
+    btn.appendChild(text);
+    return btn;
+  }
+
+  function updateUI() {
+    var chart = Charts[type];
+    refs.activationToggle.hidden = type !== 'sequence';
+    refs.chkActivation.checked = showActivation;
+    refs.btnLayout.hidden = typeof chart.autoLayout !== 'function';
+    refs.btnDelete.disabled = !sel;
+    updateHistoryButtons();
+    updateZoomLabel();
+  }
+
+  /* ---------------- rendering ---------------- */
+
+  function renderAll() {
+    if (!state) {
+      Render.clear(refs.layers);
+      refs.count.textContent = '';
+      return;
+    }
+    if (sel && !selectionExists(sel)) sel = null;
+    Render.clear(refs.layers);
+    var editId = editing && editing.opts ? editing.opts.id : null;
+    if (type === 'sequence') {
+      S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId }, refs.layers);
+    } else {
+      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId });
+    }
+    if (preview) drawPreview();
+    applyView();
+    updateCounts();
+    refs.btnDelete.disabled = !sel;
+  }
+
+  function applyView() {
+    if (!state) return;
+    var v = state.view;
+    refs.viewport.setAttribute('transform', 'translate(' + v.x + ',' + v.y + ') scale(' + v.k + ')');
+    updateZoomLabel();
+  }
+
+  function updateZoomLabel() {
+    if (!state) return;
+    refs.zoomLabel.textContent = Math.round(state.view.k * 100) + '%';
+  }
+
+  function chartCounts() {
+    var chart = Charts[type];
+    if (typeof chart.counts === 'function') {
+      return chart.counts(state) || [];
+    }
+    var parts = [];
+    var nodes = state.nodes || [];
+    var edges = state.edges || [];
+    Object.keys(chart.nodeKinds || {}).forEach(function (k) {
+      var n = nodes.filter(function (item) { return item.kind === k; }).length;
+      parts.push(I18n.joinCount(chart.nodeKinds[k].label, n));
+    });
+    Object.keys(chart.edgeKinds || {}).forEach(function (k) {
+      var n = edges.filter(function (item) { return item.kind === k; }).length;
+      parts.push(I18n.joinCount(chart.edgeKinds[k].label, n));
+    });
+    return parts;
+  }
+
+  function updateCounts() {
+    refs.count.textContent = chartCounts().join(' · ');
+  }
+
+  function drawPreview() {
+    var layer = refs.layers.overlay;
+    if (!preview) return;
+    if (preview.type === 'rect') {
+      layer.appendChild(U.svg('rect', {
+        x: preview.x,
+        y: preview.y,
+        width: preview.w,
+        height: preview.h,
+        rx: 8,
+        fill: 'rgba(47,111,237,0.08)',
+        stroke: accentColor(),
+        'stroke-width': 1.4,
+        'stroke-dasharray': '6 4',
+        'pointer-events': 'none'
+      }));
+      return;
+    }
+    if (preview.type === 'self') {
+      var sx = preview.x;
+      var sy = preview.y;
+      var sh = preview.h || 30;
+      layer.appendChild(U.svg('path', {
+        d: 'M' + sx + ',' + sy +
+          ' H' + (sx + 42) +
+          ' Q' + (sx + 50) + ',' + sy + ' ' + (sx + 50) + ',' + (sy + 10) +
+          ' V' + (sy + sh - 10) +
+          ' Q' + (sx + 50) + ',' + (sy + sh) + ' ' + (sx + 42) + ',' + (sy + sh) +
+          ' H' + (sx + 4),
+        fill: 'none',
+        stroke: accentColor(),
+        'stroke-width': 1.8,
+        'stroke-dasharray': '6 4',
+        'marker-end': 'url(#mk-arrow-seq)',
+        'pointer-events': 'none'
+      }));
+      return;
+    }
+    if (preview.type === 'line') {
+      var arrowMarker = preview.arrow ? (type === 'sequence' ? 'url(#mk-arrow-seq)' : 'url(#mk-arrow)') : null;
+      layer.appendChild(U.svg('path', {
+        d: 'M' + preview.x1 + ',' + preview.y1 + ' L' + preview.x2 + ',' + preview.y2,
+        fill: 'none',
+        stroke: accentColor(),
+        'stroke-width': 1.8,
+        'stroke-dasharray': '6 4',
+        'marker-end': arrowMarker,
+        'pointer-events': 'none'
+      }));
+      layer.appendChild(U.svg('circle', {
+        cx: preview.x2,
+        cy: preview.y2,
+        r: 4,
+        fill: '#ffffff',
+        stroke: accentColor(),
+        'stroke-width': 1.6,
+        'pointer-events': 'none'
+      }));
+    }
+  }
+
+  function selectionExists(target) {
+    if (type === 'sequence') {
+      if (target.kind === 'participant') return (state.participants || []).some(function (p) { return p.id === target.id; });
+      if (target.kind === 'message') return (state.messages || []).some(function (m) { return m.id === target.id; });
+      if (target.kind === 'group') return (state.groups || []).some(function (g) { return g.id === target.id; });
+      if (target.kind === 'divider') return (state.groups || []).some(function (g) { return (g.dividers || []).some(function (d) { return d.id === target.id; }); });
+      return false;
+    }
+    if (target.kind === 'node') return (state.nodes || []).some(function (n) { return n.id === target.id; });
+    if (target.kind === 'edge') return (state.edges || []).some(function (e) { return e.id === target.id; });
+    return false;
+  }
+
+  function select(next) {
+    if (sel && next && sel.kind === next.kind && sel.id === next.id) return;
+    sel = next || null;
+    renderAll();
+  }
+
+  /* ---------------- coordinates ---------------- */
+
+  function toWorld(ev) {
+    var rect = refs.wrap.getBoundingClientRect();
+    return {
+      x: (ev.clientX - rect.left - state.view.x) / state.view.k,
+      y: (ev.clientY - rect.top - state.view.y) / state.view.k
+    };
+  }
+
+  function worldCenter() {
+    var rect = refs.wrap.getBoundingClientRect();
+    return toWorld({ clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 });
+  }
+
+  function applyZoomAt(clientX, clientY, factor) {
+    if (!state) return;
+    var rect = refs.wrap.getBoundingClientRect();
+    var mx = clientX - rect.left;
+    var my = clientY - rect.top;
+    var oldK = state.view.k;
+    var nextK = U.clamp(oldK * factor, 0.2, 3);
+    state.view.x = mx - (mx - state.view.x) * (nextK / oldK);
+    state.view.y = my - (my - state.view.y) * (nextK / oldK);
+    state.view.k = nextK;
+    applyView();
+    saveState();
+  }
+
+  function fitView(silent) {
+    if (!state) return;
+    var bb;
+    try {
+      bb = refs.viewport.getBBox();
+    } catch (e) {
+      bb = null;
+    }
+    var rect = refs.wrap.getBoundingClientRect();
+    if (!bb || !bb.width || !bb.height) {
+      state.view = { x: 0, y: 0, k: 1 };
+      applyView();
+      if (silent) persistDraft();
+      return;
+    }
+    var padX = 56;
+    var padTop = 56;
+    var padBottom = 96; // 底部页签悬浮在画布上，适应画布时为它留出空间
+    var availW = rect.width - padX * 2;
+    var availH = rect.height - padTop - padBottom;
+    if (availW <= 20 || availH <= 20) {
+      state.view = { x: 0, y: 0, k: 1 };
+      applyView();
+      if (silent) persistDraft();
+      return;
+    }
+    var k = Math.min(1.3, Math.max(0.2, Math.min(availW / bb.width, availH / bb.height)));
+    state.view.k = k;
+    state.view.x = (rect.width - bb.width * k) / 2 - bb.x * k;
+    state.view.y = padTop + (availH - bb.height * k) / 2 - bb.y * k;
+    applyView();
+    // 打开工程/新建页时的自动适应不算用户修改，不点亮未保存标记
+    if (silent) persistDraft();
+    else saveState();
+  }
+
+  /* ---------------- creation / deletion ---------------- */
+
+  function shapeOfNode(node) {
+    var chart = Charts[type];
+    var cfg = chart && chart.nodeKinds[node.kind];
+    return (cfg && cfg.shape) || 'rect';
+  }
+
+  function isContainerShape(shape) {
+    return shape === 'layer' || shape === 'boundary';
+  }
+
+  function isContainerNode(node) {
+    return isContainerShape(shapeOfNode(node));
+  }
+
+  function nodeBox(node) {
+    return { x: node.x - node.w / 2, y: node.y - node.h / 2, w: node.w, h: node.h };
+  }
+
+  // 就近寻找空位：容器只避让其他容器（内部可容纳子元素），普通元素只避让普通元素
+  function findFreeSpot(x, y, w, h, containerMode) {
+    var gap = 16;
+    var nodes = state.nodes || [];
+    var isFree = function (nx, ny) {
+      var box = { x: nx - w / 2 - gap, y: ny - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
+      for (var j = 0; j < nodes.length; j++) {
+        var n = nodes[j];
+        if (containerMode ? !isContainerNode(n) : isContainerNode(n)) continue;
+        if (U.boxesOverlap(box, nodeBox(n))) return false;
+      }
+      return true;
+    };
+    if (isFree(x, y)) return { x: x, y: y };
+    var step = 20;
+    for (var ring = 1; ring <= 40; ring++) {
+      for (var ix = -ring; ix <= ring; ix++) {
+        for (var iy = -ring; iy <= ring; iy++) {
+          if (Math.max(Math.abs(ix), Math.abs(iy)) !== ring) continue;
+          var nx = x + ix * step;
+          var ny = y + iy * step;
+          if (isFree(nx, ny)) return { x: nx, y: ny };
+        }
+      }
+    }
+    return { x: x, y: y };
+  }
+
+  // 容器拖拽/缩放时判断是否与其它容器重叠
+  function containerClash(node, box) {
+    var probe = { x: box.x - box.w / 2 - 6, y: box.y - box.h / 2 - 6, w: box.w + 12, h: box.h + 12 };
+    for (var i = 0; i < state.nodes.length; i++) {
+      var n = state.nodes[i];
+      if (n.id === node.id || !isContainerNode(n)) continue;
+      if (U.boxesOverlap(probe, nodeBox(n))) return true;
+    }
+    return false;
+  }
+
+  // 容器拖动：沿指针方向最多移动到贴住其它容器为止
+  // 主轴被挡住时只收紧主轴，另一轴继续跟手，避免整体按比例缩放造成横向/纵向"飘动"
+  function clampContainerDrag(node, origin, dx, dy) {
+    var isFree = function (tx, ty) {
+      return !containerClash(node, { x: origin.x + tx, y: origin.y + ty, w: node.w, h: node.h });
+    };
+    if (isFree(dx, dy)) return { dx: dx, dy: dy };
+
+    // 固定另一轴，只在单轴上二分逼近到刚好不重叠
+    var limit = function (axis, fixed, target) {
+      var lo = 0;
+      var hi = 1;
+      for (var i = 0; i < 14; i++) {
+        var mid = (lo + hi) / 2;
+        var v = Math.round(target * mid);
+        if (axis === 'x' ? isFree(v, fixed) : isFree(fixed, v)) lo = mid; else hi = mid;
+      }
+      var best = Math.round(target * lo);
+      return axis === 'x' ? { dx: best, dy: fixed } : { dx: fixed, dy: best };
+    };
+
+    var primary = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
+    var first = primary === 'y' ? limit('y', dx, dy) : limit('x', dy, dx);
+    if (isFree(first.dx, first.dy)) return first;
+
+    // 主轴完全走不动时才试另一轴，相当于沿障碍物边缘滑动
+    var second = primary === 'y' ? limit('x', first.dy, dx) : limit('y', first.dx, dy);
+    if (isFree(second.dx, second.dy)) return second;
+
+    // 两轴都被挡住时退回沿指针方向整体收缩，至少不会穿模
+    var lo = 0;
+    var hi = 1;
+    for (var j = 0; j < 14; j++) {
+      var mid = (lo + hi) / 2;
+      if (isFree(Math.round(dx * mid), Math.round(dy * mid))) lo = mid; else hi = mid;
+    }
+    return { dx: Math.round(dx * lo), dy: Math.round(dy * lo) };
+  }
+
+  // 容器缩放：单边最多扩展到贴住其它容器为止
+  function clampContainerEdge(node, rect, edge, target, minW, minH) {
+    var cur = rect[edge];
+    if (cur === target) return cur;
+    var isFree = function (v) {
+      var probe = { x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y2 };
+      probe[edge] = v;
+      if (probe.x2 - probe.x1 < minW || probe.y2 - probe.y1 < minH) return false;
+      return !containerClash(node, {
+        x: (probe.x1 + probe.x2) / 2,
+        y: (probe.y1 + probe.y2) / 2,
+        w: probe.x2 - probe.x1,
+        h: probe.y2 - probe.y1
+      });
+    };
+    if (isFree(target)) return target;
+    var lo = 0;
+    var hi = 1;
+    for (var i = 0; i < 12; i++) {
+      var mid = (lo + hi) / 2;
+      if (isFree(Math.round(cur + (target - cur) * mid))) lo = mid; else hi = mid;
+    }
+    return Math.round(cur + (target - cur) * lo);
+  }
+
+  function freeLaneX(list, target) {
+    var gap = 150;
+    var base = Math.max(70, Math.round(target));
+    for (var step = 0; step <= 60; step++) {
+      var cands = step === 0 ? [base] : [base + step * 20, base - step * 20];
+      for (var k = 0; k < cands.length; k++) {
+        var x = cands[k];
+        if (x < 60) continue;
+        var clash = list.some(function (q) { return Math.abs(q.x - x) < gap; });
+        if (!clash) return Math.round(x);
+      }
+    }
+    return base;
+  }
+
+  function addNode(kind, world, opts) {
+    opts = opts || {};
+    var chart = Charts[type];
+    var cfg = chart.nodeKinds[kind];
+    if (!cfg) return;
+    var count = state.nodes.filter(function (n) { return n.kind === kind; }).length + 1;
+    var text = opts.text || I18n.defaultLabel(cfg.defaultText || cfg.label, count);
+    var w = cfg.w;
+    var h = cfg.h;
+    var spot = findFreeSpot(world ? world.x : worldCenter().x, world ? world.y : worldCenter().y, w, h, isContainerShape(cfg.shape));
+
+    pushUndo();
+    var node = {
+      id: U.uid('n'),
+      kind: kind,
+      x: U.snap(spot.x, 2),
+      y: U.snap(spot.y, 2),
+      w: w,
+      h: h,
+      text: text
+    };
+    Render.fitNode(node, cfg);
+    state.nodes.push(node);
+
+    if (opts.parentId) {
+      var parent = state.nodes.find(function (n) { return n.id === opts.parentId; });
+      if (parent) {
+        var edgeKind = chart.defaultEdge ? chart.defaultEdge(parent, node) : Object.keys(chart.edgeKinds)[0];
+        state.edges.push({
+          id: U.uid('e'),
+          from: parent.id,
+          to: node.id,
+          kind: edgeKind,
+          text: ''
+        });
+      }
+    }
+
+    sel = { kind: 'node', id: node.id };
+    renderAll();
+    saveState();
+    toast(I18n.t('已新建「%s」', I18n.t(cfg.label || kind)));
+  }
+
+  function addParticipant(world) {
+    if (type !== 'sequence') return;
+    pushUndo();
+    var list = state.participants;
+    var target;
+    if (world && isFinite(world.x)) {
+      target = world.x;
+    } else {
+      var maxX = 0;
+      list.forEach(function (p) { maxX = Math.max(maxX, p.x); });
+      target = list.length ? maxX + 210 : 176;
+    }
+    var p = {
+      id: U.uid('p'),
+      name: I18n.defaultLabel('参与者', list.length + 1),
+      x: freeLaneX(list, target)
+    };
+    list.push(p);
+    list.sort(function (a, b) { return a.x - b.x; });
+    sel = { kind: 'participant', id: p.id };
+    renderAll();
+    saveState();
+    toast('已新建参与者');
+  }
+
+  function collectDescendants(rootId) {
+    var set = new Set([rootId]);
+    var changed = true;
+    var guard = 0;
+    while (changed && guard < 50) {
+      guard++;
+      changed = false;
+      state.edges.forEach(function (e) {
+        if (set.has(e.from) && !set.has(e.to)) {
+          set.add(e.to);
+          changed = true;
+        }
+      });
+    }
+    return set;
+  }
+
+  function deleteObject(kind, id) {
+    if (!state) return;
+    if (!selectionExists({ kind: kind, id: id })) return;
+    pushUndo();
+    if (type === 'sequence') {
+      S.remove(state, kind, id);
+    } else if (kind === 'node') {
+      var ids = type === 'hierarchy' ? collectDescendants(id) : new Set([id]);
+      state.nodes = state.nodes.filter(function (n) { return !ids.has(n.id); });
+      state.edges = state.edges.filter(function (e) { return !ids.has(e.from) && !ids.has(e.to); });
+    } else if (kind === 'edge') {
+      state.edges = state.edges.filter(function (e) { return e.id !== id; });
+    }
+    if (sel && sel.id === id) sel = null;
+    renderAll();
+    saveState();
+    toast('已删除');
+  }
+
+  function deleteSelection() {
+    if (!sel) return;
+    deleteObject(sel.kind, sel.id);
+  }
+
+  /* ---------------- editing text ---------------- */
+
+  function openQuickEdit(hit, clientX, clientY) {
+    if (type === 'sequence' && hit.kind === 'group') {
+      var id = hit.id;
+      var target = (state.groups || []).find(function (g) { return g.id === id; });
+      var current = target ? S.groupType(target) : 'alt';
+      var presets = [['loop', '循环'], ['alt', '分支'], ['par', '并行']];
+      var items = [];
+      presets.forEach(function (pair) {
+        items.push({
+          label: I18n.t('设为 %s（%s）', pair[0], pair[1]),
+          active: current === pair[0],
+          action: function () {
+            mutate(function (st) {
+              var g = (st.groups || []).find(function (x) { return x.id === id; });
+              if (g) g.type = pair[0];
+            });
+            toast(I18n.t('分组类型已设为 %s', pair[0]));
+          }
+        });
+      });
+      setTimeout(function () { showMenu(items, clientX, clientY); }, 0);
+      return;
+    }
+    setTimeout(function () {
+      editObject(hit.kind === 'selfmsg' ? 'message' : hit.kind, hit.id);
+    }, 0);
+  }
+
+  function editorTextRect(kind, id) {
+    var key = kind === 'selfmsg' ? 'message' : kind;
+    var selector = null;
+    if (key === 'node' || key === 'edge' || key === 'participant' || key === 'message') {
+      selector = '[data-hit="' + key + '"][data-id="' + id + '"]';
+    } else if (key === 'block' || key === 'divider') {
+      selector = '[data-hit="block"][data-id="' + id + '"]';
+    }
+    var el = selector ? refs.svg.querySelector(selector) : null;
+    if (!el) return null;
+    var texts = el.tagName.toLowerCase() === 'text' ? [el] : Array.prototype.slice.call(el.querySelectorAll('text'));
+    if (!texts.length) return null;
+    var left = Infinity;
+    var top = Infinity;
+    var right = -Infinity;
+    var bottom = -Infinity;
+    var fontSize = 0;
+    texts.forEach(function (t) {
+      var r = t.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) return;
+      left = Math.min(left, r.left);
+      top = Math.min(top, r.top);
+      right = Math.max(right, r.right);
+      bottom = Math.max(bottom, r.bottom);
+      fontSize = Math.max(fontSize, parseFloat(getComputedStyle(t).fontSize) || 0);
+    });
+    if (!isFinite(left) || !isFinite(top)) return null;
+    return { left: left, top: top, width: right - left, height: bottom - top, fontSize: fontSize };
+  }
+
+  function editObject(kind, id) {
+    if (!state) return;
+    if (type === 'sequence') {
+      var ed = S.editor(state, kind, id);
+      if (ed) {
+        ed.id = id;
+        ed.screenRect = editorTextRect(kind, id);
+        openEditor(ed);
+      }
+      return;
+    }
+    if (kind === 'node') {
+      var node = Render.nodeById(state, id);
+      if (!node) return;
+      var cfg = Charts[type].nodeKinds[node.kind];
+      var box = Render.bboxOf(node);
+      var titleShape = cfg && (cfg.shape === 'boundary' || cfg.shape === 'layer');
+      if (titleShape) {
+        box = { x: box.x + 10, y: box.y + 6, w: Math.min(280, box.w - 20), h: 28 };
+      }
+      openEditor({
+        id: node.id,
+        screenRect: editorTextRect('node', node.id),
+        box: box,
+        align: titleShape ? 'left' : 'center',
+        text: node.text,
+        apply: function (value) {
+          node.text = value;
+          Render.fitNode(node, cfg);
+        }
+      });
+      return;
+    }
+    if (kind === 'edge') {
+      var edge = state.edges.find(function (x) { return x.id === id; });
+      if (!edge) return;
+      var pos = Render.getLabelPos(id);
+      if (!pos) {
+        var geom = Render.edgeGeom(Charts[type], state, edge);
+        pos = geom ? geom.label : { x: worldCenter().x, y: worldCenter().y };
+      }
+      openEditor({
+        id: edge.id,
+        screenRect: editorTextRect('edge', edge.id),
+        box: { x: pos.x - 100, y: pos.y - 14, w: 200, h: 28 },
+        text: edge.text,
+        apply: function (value) {
+          edge.text = value;
+        }
+      });
+    }
+  }
+
+  function editSelected() {
+    if (!sel) return;
+    editObject(sel.kind, sel.id);
+  }
+
+  function openEditor(opts) {
+    if (!opts) return;
+    commitEditor();
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'text-editor';
+    input.value = opts.text == null ? '' : opts.text;
+    input.spellcheck = false;
+
+    var k = state.view.k;
+    var boxW;
+    var left;
+    var top;
+    if (opts.screenRect) {
+      // 编辑框以原文本中心为中心，文字居中，保证与画布上的文字位置对齐
+      var wrapRect = refs.wrap.getBoundingClientRect();
+      boxW = Math.min(360, Math.max(110, opts.screenRect.width + 44));
+      var scx = opts.screenRect.left - wrapRect.left + opts.screenRect.width / 2;
+      var scy = opts.screenRect.top - wrapRect.top + opts.screenRect.height / 2;
+      left = scx - boxW / 2;
+      top = scy - 15;
+      input.style.fontSize = (opts.screenRect.fontSize || 14) + 'px';
+    } else {
+      boxW = Math.min(Math.max(96, (opts.box.w || 160) * k), 320);
+      var cx = state.view.x + (opts.box.x + opts.box.w / 2) * k;
+      var cy = state.view.y + (opts.box.y + opts.box.h / 2) * k;
+      left = cx - boxW / 2;
+      if (opts.align === 'left') left = state.view.x + opts.box.x * k;
+      else if (opts.align === 'right') left = state.view.x + (opts.box.x + opts.box.w) * k - boxW;
+      top = cy - 15;
+      input.style.fontSize = '14px';
+    }
+    input.style.width = boxW + 'px';
+    input.style.left = Math.max(4, left) + 'px';
+    input.style.top = Math.max(4, top) + 'px';
+
+    refs.editorLayer.appendChild(input);
+    editing = { el: input, opts: opts };
+    renderAll();
+    input.focus();
+    input.select();
+
+    input.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        commitEditor();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cancelEditorSilently();
+        renderAll();
+      }
+    });
+    input.addEventListener('blur', function () {
+      commitEditor();
+    });
+  }
+
+  function commitEditor() {
+    if (!editing) return;
+    var ed = editing;
+    editing = null;
+    var value = ed.el.value.replace(/\s+$/g, '').replace(/^\s+/g, '');
+    if (ed.el.parentNode) ed.el.parentNode.removeChild(ed.el);
+    if (value !== (ed.opts.text == null ? '' : ed.opts.text)) {
+      pushUndo();
+      ed.opts.apply(value);
+      saveState();
+    }
+    renderAll();
+  }
+
+  function cancelEditorSilently() {
+    if (!editing) return;
+    var ed = editing;
+    editing = null;
+    if (ed.el.parentNode) ed.el.parentNode.removeChild(ed.el);
+  }
+
+  /* ---------------- drags ---------------- */
+
+  function startDrag(handlers) {
+    drag = handlers;
+    var move = function (ev) {
+      if (!drag) return;
+      handlers.onMove && handlers.onMove(toWorld(ev), ev);
+    };
+    var up = function (ev) {
+      if (!drag) return;
+      var current = drag;
+      drag = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      document.body.classList.remove('is-panning');
+      current.onUp && current.onUp(toWorld(ev), ev);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  function beginPan(e) {
+    var start = { x: e.clientX, y: e.clientY, vx: state.view.x, vy: state.view.y };
+    document.body.classList.add('is-panning');
+    startDrag({
+      onMove: function (w, ev) {
+        state.view.x = start.vx + ev.clientX - start.x;
+        state.view.y = start.vy + ev.clientY - start.y;
+        applyView();
+      },
+      onUp: function () {
+        saveState();
+      }
+    });
+  }
+
+  function beginNodeDrag(e, node) {
+    var ids = new Set([node.id]);
+    if (type === 'hierarchy') ids = collectDescendants(node.id);
+    else if (typeof Charts[type].dragGroup === 'function') {
+      var groupIds = Charts[type].dragGroup(state, node);
+      if (groupIds && groupIds.length) ids = new Set(groupIds);
+    }
+    var start = toWorld(e);
+    var originals = {};
+    ids.forEach(function (id) {
+      var item = Render.nodeById(state, id);
+      if (item) originals[id] = { x: item.x, y: item.y };
+    });
+    var moved = false;
+    var container = isContainerNode(node);
+
+    startDrag({
+      onMove: function (w, ev) {
+        var dx = w.x - start.x;
+        var dy = w.y - start.y;
+        if (!moved) {
+          if (Math.hypot(dx, dy) < 2) return;
+          moved = true;
+          pushUndo();
+        }
+        var step = ev.altKey ? 1 : 4;
+        var sdx = Math.round(dx / step) * step;
+        var sdy = Math.round(dy / step) * step;
+        if (container) {
+          var origin = originals[node.id];
+          if (origin) {
+            var limited = clampContainerDrag(node, origin, sdx, sdy);
+            sdx = limited.dx;
+            sdy = limited.dy;
+          }
+        }
+        ids.forEach(function (id) {
+          var item = Render.nodeById(state, id);
+          var origin = originals[id];
+          if (!item || !origin) return;
+          item.x = origin.x + sdx;
+          item.y = origin.y + sdy;
+        });
+        renderAll();
+      },
+      onUp: function () {
+        if (moved) {
+          saveState();
+        }
+      }
+    });
+  }
+
+  function beginNodeResize(e, hit) {
+    var node = Render.nodeById(state, hit.id);
+    if (!node) return;
+    select({ kind: 'node', id: node.id });
+    var side = hit.side || 'se';
+    var start = toWorld(e);
+    var base = {
+      x1: node.x - node.w / 2,
+      y1: node.y - node.h / 2,
+      x2: node.x + node.w / 2,
+      y2: node.y + node.h / 2
+    };
+    var minW = 160;
+    var minH = 80;
+    var resized = false;
+    startDrag({
+      onMove: function (w) {
+        var step = 4;
+        var dx = Math.round((w.x - start.x) / step) * step;
+        var dy = Math.round((w.y - start.y) / step) * step;
+        if (!resized) {
+          if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+          resized = true;
+          pushUndo();
+        }
+        var want = { x1: base.x1, y1: base.y1, x2: base.x2, y2: base.y2 };
+        if (side.indexOf('w') >= 0) want.x1 = Math.min(base.x1 + dx, base.x2 - minW);
+        if (side.indexOf('e') >= 0) want.x2 = Math.max(base.x2 + dx, base.x1 + minW);
+        if (side.indexOf('n') >= 0) want.y1 = Math.min(base.y1 + dy, base.y2 - minH);
+        if (side.indexOf('s') >= 0) want.y2 = Math.max(base.y2 + dy, base.y1 + minH);
+        var next = { x1: base.x1, y1: base.y1, x2: base.x2, y2: base.y2 };
+        ['x1', 'x2', 'y1', 'y2'].forEach(function (edge) {
+          next[edge] = clampContainerEdge(node, next, edge, want[edge], minW, minH);
+        });
+        node.x = U.snap((next.x1 + next.x2) / 2, 2);
+        node.y = U.snap((next.y1 + next.y2) / 2, 2);
+        node.w = Math.max(minW, Math.round(next.x2 - next.x1));
+        node.h = Math.max(minH, Math.round(next.y2 - next.y1));
+        renderAll();
+      },
+      onUp: function () {
+        if (resized) saveState();
+      }
+    });
+  }
+
+  function hasEdge(fromId, toId, kind) {
+    return state.edges.some(function (e) {
+      return e.from === fromId && e.to === toId && e.kind === kind;
+    });
+  }
+
+  function beginConnect(e, fromId) {
+    var from = Render.nodeById(state, fromId);
+    if (!from) return;
+    var chart = Charts[type];
+    var target = null;
+    var start = toWorld(e);
+    preview = { type: 'line', x1: from.x, y1: from.y, x2: start.x, y2: start.y };
+
+    startDrag({
+      onMove: function (w) {
+        preview = { type: 'line', x1: from.x, y1: from.y, x2: w.x, y2: w.y };
+        target = findNodeAt(w.x, w.y, from.id);
+        hover = target ? { kind: 'node', id: target.id } : null;
+        renderAll();
+      },
+      onUp: function (w) {
+        preview = null;
+        hover = null;
+        var found = findNodeAt(w.x, w.y, from.id);
+        if (!found) {
+          renderAll();
+          return;
+        }
+        var edgeKind = chart.defaultEdge ? chart.defaultEdge(from, found) : Object.keys(chart.edgeKinds)[0];
+        if (hasEdge(from.id, found.id, edgeKind)) {
+          renderAll();
+          toast('这两个图形之间已有连线');
+          return;
+        }
+        var id = U.uid('e');
+        pushUndo();
+        state.edges.push({ id: id, from: from.id, to: found.id, kind: edgeKind, text: '' });
+        sel = { kind: 'edge', id: id };
+        renderAll();
+        saveState();
+        toast('已建立连线');
+      }
+    });
+    renderAll();
+  }
+
+  function beginEndpoint(e, edgeId, end) {
+    var edge = state.edges.find(function (x) { return x.id === edgeId; });
+    if (!edge) return;
+    var other = Render.nodeById(state, end === 'from' ? edge.to : edge.from);
+    if (!other) return;
+    var target = null;
+    preview = { type: 'line', x1: other.x, y1: other.y, x2: other.x, y2: other.y };
+
+    startDrag({
+      onMove: function (w) {
+        preview = { type: 'line', x1: other.x, y1: other.y, x2: w.x, y2: w.y };
+        target = findNodeAt(w.x, w.y, other.id);
+        hover = target ? { kind: 'node', id: target.id } : null;
+        renderAll();
+      },
+      onUp: function (w) {
+        preview = null;
+        hover = null;
+        var found = findNodeAt(w.x, w.y, other.id);
+        if (!found) {
+          renderAll();
+          return;
+        }
+        pushUndo();
+        edge[end] = found.id;
+        renderAll();
+        saveState();
+        toast('数据流端点已改接');
+      }
+    });
+    renderAll();
+  }
+
+  function findNodeAt(x, y, excludeId) {
+    var chart = Charts[type];
+    for (var i = state.nodes.length - 1; i >= 0; i--) {
+      var n = state.nodes[i];
+      if (n.id === excludeId) continue;
+      var cfg = chart.nodeKinds[n.kind] || {};
+      if (cfg.shape === 'circle' || cfg.shape === 'ellipse') {
+        var dx = (x - n.x) / Math.max(1, n.w / 2);
+        var dy = (y - n.y) / Math.max(1, n.h / 2);
+        if (dx * dx + dy * dy <= 1.08) return n;
+      } else if (Math.abs(x - n.x) <= n.w / 2 + 2 && Math.abs(y - n.y) <= n.h / 2 + 2) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  /* ---------------- context menu ---------------- */
+
+  function locate(target) {
+    if (!target || !target.closest) return null;
+    var el = target.closest('[data-hit]');
+    if (!el) return null;
+    return {
+      kind: el.getAttribute('data-hit'),
+      id: el.getAttribute('data-id'),
+      side: el.getAttribute('data-side'),
+      end: el.getAttribute('data-end')
+    };
+  }
+
+  var subMenuEl = null;
+  var appMenuOpen = false;
+  var langMenuOpen = false;
+
+  function closeSubMenu() {
+    if (subMenuEl) {
+      if (subMenuEl.parentNode) subMenuEl.parentNode.removeChild(subMenuEl);
+      subMenuEl = null;
+    }
+  }
+
+  function menuButton(item, onPick, insideSub) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    if (item.danger) btn.className = 'danger';
+    btn.disabled = !!item.disabled;
+    if (item.icon) {
+      var iconEl = document.createElement('span');
+      iconEl.className = 'menu-icon';
+      iconEl.innerHTML = item.icon;
+      btn.appendChild(iconEl);
+    }
+    var label = document.createElement('span');
+    label.className = 'menu-label';
+    label.textContent = I18n.t(item.label);
+    btn.appendChild(label);
+    if (item.active) {
+      var tick = document.createElement('span');
+      tick.className = 'tick';
+      tick.textContent = '✓';
+      btn.appendChild(tick);
+    }
+    if (item.children && item.children.length) {
+      var arrow = document.createElement('span');
+      arrow.className = 'sub-arrow';
+      arrow.textContent = '›';
+      btn.appendChild(arrow);
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.addEventListener('mouseenter', function () {
+        if (btn.disabled) return;
+        openSubMenu(btn, item.children);
+      });
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (btn.disabled) return;
+        openSubMenu(btn, item.children);
+      });
+      return btn;
+    }
+    btn.addEventListener('mouseenter', function () {
+      // 子菜单内部的项不触发关闭，否则指针一进入二级菜单它就会消失
+      if (!insideSub) closeSubMenu();
+    });
+    btn.addEventListener('click', function () {
+      if (btn.disabled) return;
+      onPick(item);
+    });
+    return btn;
+  }
+
+  function openSubMenu(anchor, items) {
+    closeSubMenu();
+    var sub = document.createElement('div');
+    sub.className = 'context-menu submenu';
+    sub.setAttribute('role', 'menu');
+    items.forEach(function (item) {
+      if (item.sep) {
+        var sep = document.createElement('div');
+        sep.className = 'menu-sep';
+        sub.appendChild(sep);
+        return;
+      }
+      sub.appendChild(menuButton(item, function (target) {
+        hideMenu();
+        if (typeof target.action === 'function') target.action();
+      }, true));
+    });
+    document.body.appendChild(sub);
+    sub.style.left = '-9999px';
+    sub.style.top = '-9999px';
+    sub.hidden = false;
+    var r = anchor.getBoundingClientRect();
+    var w = sub.offsetWidth;
+    var h = sub.offsetHeight;
+    var left = r.right - 4;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, r.left - w + 4);
+    var top = r.top - 4;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
+    sub.style.left = left + 'px';
+    sub.style.top = top + 'px';
+    subMenuEl = sub;
+  }
+
+  function showMenu(items, clientX, clientY) {
+    closeSubMenu();
+    if (appMenuOpen) {
+      appMenuOpen = false;
+      if (refs.btnAppMenu) refs.btnAppMenu.setAttribute('aria-expanded', 'false');
+    }
+    if (langMenuOpen) {
+      langMenuOpen = false;
+      if (refs.btnLang) refs.btnLang.setAttribute('aria-expanded', 'false');
+    }
+    refs.menu.innerHTML = '';
+    items.forEach(function (item) {
+      if (item.sep) {
+        var sep = document.createElement('div');
+        sep.className = 'menu-sep';
+        refs.menu.appendChild(sep);
+        return;
+      }
+      if (item.note) {
+        var note = document.createElement('div');
+        note.className = 'menu-note';
+        note.textContent = I18n.t(item.note);
+        refs.menu.appendChild(note);
+        return;
+      }
+      refs.menu.appendChild(menuButton(item, function (target) {
+        hideMenu();
+        if (typeof target.action === 'function') target.action();
+      }));
+    });
+
+    if (!items.length) return;
+    // 菜单挂在 body 下并用 fixed 定位，相对浏览器视口，不被画布裁剪也不影响布局
+    refs.menu.hidden = false;
+    refs.menu.style.left = '0px';
+    refs.menu.style.top = '0px';
+    var mw = refs.menu.offsetWidth;
+    var mh = refs.menu.offsetHeight;
+    var x = Math.min(Math.max(8, clientX), Math.max(8, window.innerWidth - mw - 8));
+    var y = Math.min(Math.max(8, clientY), Math.max(8, window.innerHeight - mh - 8));
+    refs.menu.style.left = x + 'px';
+    refs.menu.style.top = y + 'px';
+  }
+
+  function hideMenu() {
+    refs.menu.hidden = true;
+    closeSubMenu();
+    if (appMenuOpen) {
+      appMenuOpen = false;
+      if (refs.btnAppMenu) refs.btnAppMenu.setAttribute('aria-expanded', 'false');
+    }
+    if (langMenuOpen) {
+      langMenuOpen = false;
+      if (refs.btnLang) refs.btnLang.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  /* ---------------- app menu ---------------- */
+
+  function toggleAppMenu() {
+    if (appMenuOpen) {
+      hideMenu();
+      return;
+    }
+    var rect = refs.btnAppMenu.getBoundingClientRect();
+    showMenu(appMenuItems(), rect.left, rect.bottom + 6);
+    appMenuOpen = true;
+    refs.btnAppMenu.setAttribute('aria-expanded', 'true');
+  }
+
+
+  function localeMenuItems() {
+    return I18n.locales.map(function (item) {
+      return {
+        label: item.name,
+        active: item.code === I18n.current(),
+        action: function () { switchLocale(item.code); }
+      };
+    });
+  }
+
+  function toggleLangMenu() {
+    if (langMenuOpen) {
+      hideMenu();
+      return;
+    }
+    var rect = refs.btnLang.getBoundingClientRect();
+    showMenu(localeMenuItems(), rect.left, rect.bottom + 6);
+    langMenuOpen = true;
+    refs.btnLang.setAttribute('aria-expanded', 'true');
+  }
+
+  function switchLocale(code) {
+    if (!I18n.setLocale(code)) return;
+    hideMenu();
+    if (!refs.modalRoot.hidden) closeModal();
+    document.documentElement.lang = code === 'zh' ? 'zh-CN' : code;
+    if (project) localizeAutoNames();
+    applyChromeI18n();
+    buildTypeSwitch();
+    if (project) {
+      buildCreateTools();
+      buildPageTabs();
+      updateUI();
+      renderAll();
+    } else {
+      setProjectUI();
+    }
+    updateDirtyUI();
+    toast('已切换语言');
+  }
+
+
+  // 仅翻译“默认生成”的工程名与页签名；用户自定义名称保持原样
+  function localizeAutoNames() {
+    if (!project) return;
+    ['示例工程', '未命名工程'].forEach(function (key) {
+      var names = I18n.translations(key);
+      if (names.indexOf(project.name) >= 0) project.name = I18n.t(key);
+    });
+    Object.keys(project.pages || {}).forEach(function (t) {
+      var names = I18n.translations(Charts[t].name);
+      (project.pages[t] || []).forEach(function (page) {
+        var num = null;
+        names.forEach(function (base) {
+          var prefix = base + ' ';
+          var rest = page.name.slice(prefix.length);
+          if (page.name.indexOf(prefix) === 0 && /^\d+$/.test(rest)) num = rest;
+        });
+        if (num) page.name = I18n.t(Charts[t].name) + ' ' + num;
+      });
+    });
+    persistDraft();
+  }
+
+  function applyChromeI18n() {
+
+    document.title = I18n.t('Mermaid 图表设计器');
+    ['.topbar', '.toolbar', '.empty-state', '.pagebar'].forEach(function (selector) {
+      var el = document.querySelector(selector);
+      if (!el) return;
+      I18n.translateDom(el);
+      I18n.translateAttrs(el);
+    });
+    if (refs.langCode) refs.langCode.textContent = I18n.meta().short;
+    if (refs.btnLang) {
+      refs.btnLang.title = I18n.t('切换语言');
+      refs.btnLang.setAttribute('aria-label', I18n.t('切换语言'));
+    }
+  }
+
+  var MENU_ICONS = {
+    create: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.4" y="3.4" width="13.2" height="13.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.8v6.4M6.8 10h6.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    blank: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="10" height="14" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.8 6.6h4.4M6.8 9.4h4.4M6.8 12.2h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    template: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="11" y="3.2" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="3.2" y="11" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M13.9 11.4v5.2M11.3 14h5.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    open: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5V4.8c0-.5.4-.8.8-.8h3.4l1.6 1.8h7.4c.5 0 .8.3.8.8v1.1M3 6.5h13.2c.6 0 1 .5.9 1l-1.3 6.6c-.1.5-.5.9-1 .9H4.2c-.5 0-.9-.4-1-.9L1.9 7.5c-.1-.5.4-1 .9-1Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    save: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9.2L16.5 6v10.2c0 .4-.4.8-.8.8H4.3c-.5 0-.8-.4-.8-.8V3.8c0-.5.5-.8.5-.8Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.4 3.2v4h6.4v-4M6.4 16.8v-5.6h7.2v5.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    saveAs: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="9.6" height="9.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 16.8h8.2c.6 0 1.1-.5 1.1-1.1V7.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    download: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v8.6M6.8 8.8 10 12l3.2-3.2M4 13.4v2.2c0 .7.5 1.2 1.2 1.2h9.6c.7 0 1.2-.5 1.2-1.2v-2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    clipboard: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.2" y="4" width="11.6" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.6 4V2.8c0-.5.3-.8.8-.8h3.2c.5 0 .8.3.8.8V4M7.4 8.2h5.2M7.4 11h5.2M7.4 13.8h3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    pageMd: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="2.8" width="9.6" height="12.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.6 6.4h4.4M6.6 9h4.4M12.6 14.2h4.2M14.7 12.1v4.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    upload: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.2V3.4M6.6 6.8 10 3.4l3.4 3.4M4 13.2v2.4c0 .7.5 1.2 1.2 1.2h9.6c.7 0 1.2-.5 1.2-1.2v-2.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    png: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="4" width="13.6" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7.4" cy="7.8" r="1.3" fill="currentColor"/><path d="m4.6 14 3.9-4.2 2.7 2.7 1.9-1.7 2.4 3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  };
+
+  function appMenuItems() {
+    var items = [
+      {
+        label: '新建工程',
+        icon: MENU_ICONS.create,
+        children: [
+          { label: '空白工程', icon: MENU_ICONS.blank, action: function () { newProjectFlow(false); } },
+          { label: '从模板创建', icon: MENU_ICONS.template, action: function () { newProjectFlow(true); } }
+        ]
+      },
+      { label: '打开工程…', icon: MENU_ICONS.open, action: openProjectFlow }
+    ];
+    if (!project) return items;
+    // 无工程时隐藏与当前页/工程相关的操作，避免出现一排不可用项
+    return items.concat([
+      { sep: true },
+      { label: '保存工程', icon: MENU_ICONS.save, action: function () { saveProject(false); } },
+      { label: '另存为…', icon: MENU_ICONS.saveAs, action: function () { saveProject(true); } },
+      { label: '导出工程到 .md', icon: MENU_ICONS.download, action: exportMdFlow },
+      { label: '下载工程文件（.mdd）', icon: MENU_ICONS.download, action: downloadProjectFile },
+      { label: '关闭工程', icon: MENU_ICONS.close, action: closeProjectFlow },
+      { sep: true },
+      // 页级操作：先导入后导出，导出按格式归入同一子菜单
+      { label: '导入 Mermaid 到当前页…', icon: MENU_ICONS.upload, action: importMermaidPage },
+      {
+        label: '导出当前页',
+        icon: MENU_ICONS.download,
+        children: [
+          { label: '导出页面到 .png', icon: MENU_ICONS.png, action: exportPNG },
+          { label: '导出页面到 .md 文件', icon: MENU_ICONS.pageMd, action: downloadPageMermaidMd },
+          { label: '导出页面到剪贴板（Mermaid）', icon: MENU_ICONS.clipboard, action: copyPageMermaid }
+        ]
+      }
+    ]);
+  }
+
+  function selectForHit(hit) {
+    if (!hit) return;
+    if (hit.kind === 'lifeline') {
+      select({ kind: 'participant', id: hit.id });
+    } else if (hit.kind === 'participant' || hit.kind === 'message' || hit.kind === 'group') {
+      select({ kind: hit.kind, id: hit.id });
+    } else if (hit.kind === 'selfmsg') {
+      select({ kind: 'message', id: hit.id });
+    } else if (hit.kind === 'block') {
+      select({ kind: 'group', id: hit.side || hit.id });
+    } else if (hit.kind === 'divider') {
+      select({ kind: 'divider', id: hit.id, groupId: hit.side });
+    }
+  }
+
+  /* ---------------- interactions ---------------- */
+
+  function bindEvents() {
+    refs.svg.addEventListener('pointerdown', onPointerDown);
+    refs.svg.addEventListener('contextmenu', onContextMenu);
+    refs.svg.addEventListener('wheel', onWheel, { passive: false });
+
+    refs.createTools.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-create]');
+      if (!btn) return;
+      var kind = btn.getAttribute('data-create');
+      if (kind === 'participant') addParticipant();
+      else addNode(kind, worldCenter());
+    });
+
+    refs.btnUndo.addEventListener('click', undo);
+    refs.btnRedo.addEventListener('click', redo);
+    refs.btnDelete.addEventListener('click', deleteSelection);
+    refs.btnLayout.addEventListener('click', autoLayout);
+    refs.btnTheme.addEventListener('click', switchTheme);
+    refs.btnFit = $('btn-fit');
+    refs.btnFit.addEventListener('click', function () { fitView(); });
+    refs.btnZoomIn = $('btn-zoom-in');
+    refs.btnZoomOut = $('btn-zoom-out');
+    refs.btnZoomIn.addEventListener('click', function () {
+      var rect = refs.wrap.getBoundingClientRect();
+      applyZoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 1.15);
+    });
+    refs.btnZoomOut.addEventListener('click', function () {
+      var rect = refs.wrap.getBoundingClientRect();
+      applyZoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 1 / 1.15);
+    });
+    refs.btnZoomReset.addEventListener('click', function () {
+      if (!state) return;
+      var rect = refs.wrap.getBoundingClientRect();
+      var center = toWorld({ clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 });
+      state.view.k = 1;
+      state.view.x = rect.width / 2 - center.x;
+      state.view.y = rect.height / 2 - center.y;
+      applyView();
+      saveState();
+    });
+
+    refs.chkActivation.addEventListener('change', function () {
+      showActivation = refs.chkActivation.checked;
+      localStorage.setItem('mermaid-designer:activation', showActivation ? '1' : '0');
+      renderAll();
+    });
+
+    $('btn-help').addEventListener('click', openHelpDialog);
+
+    refs.btnAppMenu.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    refs.btnAppMenu.addEventListener('click', toggleAppMenu);
+    refs.btnLang.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    refs.btnLang.addEventListener('click', toggleLangMenu);
+    refs.typeSwitch.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-type]');
+      if (!btn) return;
+      var next = btn.getAttribute('data-type');
+      if (next === type) return;
+      setType(next);
+    });
+    $('btn-empty-blank').addEventListener('click', function () { newProjectFlow(false); });
+    $('btn-empty-template').addEventListener('click', function () { newProjectFlow(true); });
+    $('btn-empty-open').addEventListener('click', openProjectFlow);
+    refs.projectName.addEventListener('dblclick', renameProject);
+    window.addEventListener('resize', hideMenu);
+    bindPageTabs();
+
+    document.addEventListener('pointerdown', function (e) {
+      if (refs.menu.hidden) return;
+      if (refs.menu.contains(e.target)) return;
+      if (subMenuEl && subMenuEl.contains(e.target)) return;
+      if (refs.btnAppMenu && refs.btnAppMenu.contains(e.target)) return;
+      if (refs.btnLang && refs.btnLang.contains(e.target)) return;
+      hideMenu();
+    });
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', function (e) {
+      if (e.code === 'Space') spaceDown = false;
+    });
+    window.addEventListener('blur', function () {
+      spaceDown = false;
+    });
+    window.addEventListener('beforeunload', function (e) {
+      flushSave();
+      if (project && Project.anyDirty(project)) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+  }
+
+  function onPointerDown(e) {
+    if (e.button === 2) return;
+    if (!project || !state) return;
+    if (!refs.modalRoot.hidden) return;
+    hideMenu();
+    if (editing) commitEditor();
+    lastTap = lastTap || null;
+
+    var chart = Charts[type];
+    var hit = locate(e.target);
+    var world = toWorld(e);
+
+    if (e.button === 1 || spaceDown) {
+      e.preventDefault();
+      beginPan(e);
+      return;
+    }
+
+    var now = Date.now();
+    var editable = false;
+    if (hit && hit.id) {
+      if (type === 'sequence') {
+        editable = hit.kind === 'participant' || hit.kind === 'message' || hit.kind === 'selfmsg' ||
+          hit.kind === 'group' || hit.kind === 'divider' || hit.kind === 'block';
+      } else {
+        editable = hit.kind === 'node' || hit.kind === 'edge';
+      }
+    }
+    if (editable && lastTap && lastTap.id === hit.id && lastTap.kind === hit.kind &&
+      lastTap.type === type && now - lastTap.time < 420) {
+      lastTap = null;
+      openQuickEdit(hit, e.clientX, e.clientY);
+      return;
+    }
+    lastTap = editable ? { id: hit.id, kind: hit.kind, time: now, type: type } : null;
+
+    if (!chart.generic) {
+      S.pointerDown(hit, world, e, api);
+      return;
+    }
+
+    if (!hit || hit.kind === 'bg') {
+      select(null);
+      beginPan(e);
+      return;
+    }
+    if (hit.kind === 'handle') {
+      beginConnect(e, hit.id);
+      return;
+    }
+    if (hit.kind === 'endpoint') {
+      beginEndpoint(e, hit.id, hit.end);
+      return;
+    }
+    if (hit.kind === 'nresize') {
+      beginNodeResize(e, hit);
+      return;
+    }
+    if (hit.kind === 'node') {
+      var node = Render.nodeById(state, hit.id);
+      if (!node) return;
+      select({ kind: 'node', id: node.id });
+      if (e.shiftKey) {
+        beginConnect(e, node.id);
+        return;
+      }
+      beginNodeDrag(e, node);
+      return;
+    }
+    if (hit.kind === 'edge') {
+      select({ kind: 'edge', id: hit.id });
+    }
+  }
+
+  function onContextMenu(e) {
+    e.preventDefault();
+    if (!refs.modalRoot.hidden) return;
+    if (editing) commitEditor();
+    var hit = locate(e.target);
+    var world = toWorld(e);
+
+    if (type === 'sequence') {
+      if (hit && hit.kind !== 'bg') selectForHit(hit);
+      else select(null);
+      showMenu(S.contextMenu(hit, world, api), e.clientX, e.clientY);
+      return;
+    }
+
+    var chart = Charts[type];
+    if (!hit || hit.kind === 'bg') {
+      select(null);
+      showMenu(chart.createMenu(state, world), e.clientX, e.clientY);
+      return;
+    }
+    if (hit.kind === 'node') {
+      var node = Render.nodeById(state, hit.id);
+      if (!node) return;
+      select({ kind: 'node', id: node.id });
+      showMenu(chart.nodeMenu(state, node), e.clientX, e.clientY);
+      return;
+    }
+    if (hit.kind === 'edge') {
+      var edge = state.edges.find(function (x) { return x.id === hit.id; });
+      if (!edge) return;
+      select({ kind: 'edge', id: edge.id });
+      showMenu(chart.edgeMenu(state, edge), e.clientX, e.clientY);
+      return;
+    }
+  }
+
+  function onWheel(e) {
+    e.preventDefault();
+    if (!refs.modalRoot.hidden) return;
+    if (editing) commitEditor();
+    hideMenu();
+    var factor = Math.exp(-e.deltaY * 0.0015);
+    applyZoomAt(e.clientX, e.clientY, factor);
+  }
+
+  function onKeyDown(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (refs.modalRoot.hidden) saveProject(e.shiftKey);
+      return;
+    }
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    var typing = tag === 'INPUT' || tag === 'TEXTAREA' || (document.activeElement && document.activeElement.isContentEditable);
+    if (typing) return;
+
+    if (e.code === 'Space') {
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
+      spaceDown = true;
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (!refs.modalRoot.hidden) {
+        closeModal();
+        return;
+      }
+      if (!refs.menu.hidden) {
+        hideMenu();
+        return;
+      }
+      if (editing) {
+        cancelEditorSilently();
+        renderAll();
+        return;
+      }
+      select(null);
+      return;
+    }
+    if (!refs.modalRoot.hidden) return;
+    if (!project) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (sel) {
+        e.preventDefault();
+        deleteSelection();
+      }
+      return;
+    }
+    if (e.key === 'Enter' && sel) {
+      e.preventDefault();
+      editSelected();
+    }
+  }
+
+  /* ---------------- layout ---------------- */
+
+  function autoLayout() {
+    var chart = Charts[type];
+    if (!chart.autoLayout) return;
+    pushUndo();
+    chart.autoLayout(state);
+    if (type === 'sequence') {
+      state.participants.forEach(function (p) {
+        if (!isFinite(p.x)) p.x = 176;
+      });
+    }
+    renderAll();
+    saveState();
+    toast('已自动排列');
+  }
+
+  /* ---------------- toast / modal ---------------- */
+
+  function toast(message) {
+    if (!message) return;
+    refs.tip.textContent = I18n.t(message);
+    refs.tip.hidden = false;
+    if (tipTimer) clearTimeout(tipTimer);
+    tipTimer = setTimeout(function () {
+      refs.tip.hidden = true;
+    }, 2000);
+  }
+
+  function closeModal() {
+    refs.modalRoot.hidden = true;
+    refs.modalRoot.innerHTML = '';
+  }
+
+  function openModal(options) {
+    refs.modalRoot.innerHTML = '';
+    refs.modalRoot.hidden = false;
+
+    var backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+
+    var modal = document.createElement('div');
+    modal.className = 'modal' + (options.small ? ' small' : '');
+
+    var head = document.createElement('div');
+    head.className = 'modal-head';
+    var title = document.createElement('h2');
+    title.textContent = I18n.t(options.title);
+    head.appendChild(title);
+    if (options.subtitle) {
+      var sub = document.createElement('span');
+      sub.className = 'modal-sub';
+      sub.textContent = I18n.t(options.subtitle);
+      head.appendChild(sub);
+    }
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'modal-close';
+    closeBtn.innerHTML = '&times;';
+    closeBtn.addEventListener('click', closeModal);
+    head.appendChild(closeBtn);
+
+    var body = document.createElement('div');
+    body.className = 'modal-body';
+    if (options.body) {
+      body.appendChild(options.body);
+      I18n.translateDom(body);
+      I18n.translateAttrs(body);
+    }
+
+    var foot = document.createElement('div');
+    foot.className = 'modal-foot';
+
+    var actions = options.actions || [];
+    actions.forEach(function (action) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn' + (action.primary ? ' primary' : '') + (action.danger ? ' danger' : '');
+      btn.textContent = I18n.t(action.label);
+      btn.addEventListener('click', function () {
+        if (typeof action.onClick === 'function') action.onClick(closeModal);
+        else closeModal();
+      });
+      foot.appendChild(btn);
+    });
+
+    modal.appendChild(head);
+    modal.appendChild(body);
+    if (actions.length) modal.appendChild(foot);
+    refs.modalRoot.appendChild(backdrop);
+    refs.modalRoot.appendChild(modal);
+
+    backdrop.addEventListener('click', closeModal);
+    modal.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    return { modal: modal, body: body, foot: foot };
+  }
+
+  /* ---------------- mermaid ---------------- */
+
+  function pageMermaidText() {
+    return Codec.wrap(Codec.toText(type, state));
+  }
+
+  function copyPageMermaid() {
+    if (!project || !state) return;
+    var text;
+    try {
+      text = pageMermaidText();
+    } catch (err) {
+      toast('当前页暂不支持导出 Mermaid');
+      return;
+    }
+    copyText(text, '已复制当前页 Mermaid 代码到剪贴板');
+  }
+
+  function downloadPageMermaidMd() {
+    if (!project || !state) return;
+    var page = currentPage();
+    var name = Project.sanitize((page && page.name) || Project.typeName(type)) + '.md';
+    try {
+      U.downloadText(name, pageMermaidText(), 'text/markdown;charset=utf-8');
+      toast(I18n.t('已导出当前页到 %s', name));
+    } catch (err) {
+      toast(I18n.t('导出失败：%s', err && err.message ? err.message : err));
+    }
+  }
+
+  // 导入弹窗：优先自动读取剪贴板填入，也可手动粘贴后导入
+  function importMermaidPage() {
+    if (!project || !state) return;
+    if (editing) commitEditor();
+    var wrapper = document.createElement('div');
+    var textarea = document.createElement('textarea');
+    textarea.className = 'code-area';
+    textarea.spellcheck = false;
+    textarea.placeholder = '在此粘贴 Mermaid 代码块…';
+    wrapper.appendChild(textarea);
+
+    var errBox = document.createElement('div');
+    errBox.className = 'form-error';
+    errBox.hidden = true;
+
+    var hint = document.createElement('p');
+    hint.className = 'empty-note';
+    hint.style.margin = '0 0 10px';
+    hint.textContent = I18n.t('导入后将替换当前「%s」页面的内容。导入时会校验图表类型，不匹配会提示错误。', I18n.t(Charts[type].name));
+
+    var tools = document.createElement('div');
+    tools.className = 'import-tools';
+    var fillBtn = document.createElement('button');
+    fillBtn.type = 'button';
+    fillBtn.className = 'clip-btn';
+    fillBtn.textContent = '从剪贴板填入';
+    var pasteHint = document.createElement('span');
+    pasteHint.className = 'empty-note';
+    pasteHint.textContent = '或直接在输入框按 Ctrl+V 粘贴';
+    tools.appendChild(fillBtn);
+    tools.appendChild(pasteHint);
+
+    var body = document.createElement('div');
+    body.appendChild(hint);
+    body.appendChild(tools);
+    body.appendChild(wrapper);
+    body.appendChild(errBox);
+
+    openModal({
+      title: '导入 Mermaid 到当前页',
+      subtitle: Charts[type].name,
+      body: body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '导入并替换',
+          primary: true,
+          onClick: function () {
+            errBox.hidden = true;
+            try {
+              var next = Codec.fromText(type, textarea.value);
+              pushUndo();
+              replaceState(next);
+              sel = null;
+              preview = null;
+              hover = null;
+              closeModal();
+              renderAll();
+              saveState();
+              requestAnimationFrame(function () { fitView(); });
+              toast('已导入 Mermaid 代码');
+            } catch (err) {
+              errBox.innerHTML = '<strong>导入失败</strong>' + U.escapeHtml(err.message).replace(/\n/g, '<br>');
+              errBox.hidden = false;
+            }
+          }
+        }
+      ]
+    });
+
+    setTimeout(function () { textarea.focus(); }, 30);
+
+    // 只在已获得剪贴板读取权限时静默填入；否则不主动申请，避免一打开弹窗就弹权限框
+    function readClipboard(manual) {
+      if (!navigator.clipboard || !navigator.clipboard.readText) {
+        if (manual) pasteHint.textContent = '当前浏览器不支持读取剪贴板，请直接按 Ctrl+V 粘贴。';
+        return;
+      }
+      navigator.clipboard.readText().then(function (text) {
+        if (!text || !document.body.contains(textarea)) {
+          if (manual) pasteHint.textContent = '剪贴板为空，请直接粘贴代码。';
+          return;
+        }
+        if (!textarea.value.trim()) textarea.value = text;
+        pasteHint.textContent = manual ? '已从剪贴板填入。' : '已从剪贴板填入，可直接导入。';
+      }).catch(function () {
+        if (manual) pasteHint.textContent = '未获得剪贴板权限，请在输入框中按 Ctrl+V 粘贴。';
+      });
+    }
+
+    fillBtn.addEventListener('click', function () { readClipboard(true); });
+
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'clipboard-read' }).then(function (status) {
+        if (status.state === 'granted') readClipboard(false);
+      }).catch(function () {
+        /* 浏览器不支持该权限查询时保持静默，由用户手动粘贴 */
+      });
+    }
+  }
+
+  function copyText(text, successMessage) {
+    var success = successMessage || '已复制到剪贴板';
+    var fallback = function () {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch (e) {
+        ok = false;
+      }
+      ta.remove();
+      toast(ok ? success : '复制失败，请手动选择文本复制');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast(success);
+      }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  /* ---------------- png ---------------- */
+
+  function exportPNG() {
+    var prevSel = sel;
+    var prevHover = hover;
+    sel = null;
+    hover = null;
+    preview = null;
+    renderAll();
+
+    var restore = function () {
+      sel = prevSel;
+      hover = prevHover;
+      renderAll();
+    };
+
+    var bb;
+    try {
+      bb = refs.viewport.getBBox();
+    } catch (e) {
+      bb = null;
+    }
+    if (!bb || !bb.width || !bb.height) {
+      restore();
+      toast('当前画布为空，暂无可导出的内容');
+      return;
+    }
+
+    var pad = 42;
+    var width = Math.ceil(bb.width + pad * 2);
+    var height = Math.ceil(bb.height + pad * 2);
+    var exportBg = U.palette().exportBg || '#ffffff';
+    var clone = refs.viewport.cloneNode(true);
+    clone.removeAttribute('transform');
+    Array.prototype.forEach.call(clone.querySelectorAll('.c-port, [data-hit="lifeline-resize"]'), function (port) {
+      if (port.parentNode) port.parentNode.removeChild(port);
+    });
+
+    var out = U.svg('svg', {
+      xmlns: U.NS,
+      width: width,
+      height: height,
+      viewBox: (bb.x - pad) + ' ' + (bb.y - pad) + ' ' + width + ' ' + height
+    });
+    var defs = refs.defs.cloneNode(true);
+    out.appendChild(defs);
+    out.appendChild(U.svg('rect', {
+      x: bb.x - pad,
+      y: bb.y - pad,
+      width: width,
+      height: height,
+      fill: exportBg
+    }));
+    out.appendChild(clone);
+
+    var xml = new XMLSerializer().serializeToString(out);
+    var img = new Image();
+    img.onload = function () {
+      var scale = 2;
+      var canvas = document.createElement('canvas');
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = exportBg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (canvas.toBlob) {
+        canvas.toBlob(function (blob) {
+          if (blob) U.downloadBlob(Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.png', blob);
+          else toast('PNG 导出失败');
+          restore();
+        }, 'image/png');
+      } else {
+        toast('当前浏览器不支持 PNG 导出');
+        restore();
+      }
+    };
+    img.onerror = function () {
+      toast('PNG 导出失败');
+      restore();
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+  }
+
+  /* ---------------- help / clear ---------------- */
+
+  function openHelpDialog() {
+    var body = document.createElement('div');
+    body.innerHTML = [
+      '<div class="help-grid">',
+      '<div class="help-card wide"><h4>工程 <span class="help-badge">.mdd</span></h4><p>左上角菜单可新建、打开、保存、另存为、导出和关闭工程。首次保存需选择目录，工具会在其中创建「工程名」文件夹与「工程名.mdd」文件。</p></div>',
+      '<div class="help-card wide"><h4>画布页 <span class="help-badge">多页</span></h4><p>底部页签切换画布页；双击重命名，右键可新建、删除、左右移动。有未保存更改时，工程名与页签显示红色 *。</p></div>',
+      '<div class="help-card"><h4>层次图 <span class="help-badge">树形</span></h4><p>右键新建节点或添加子节点，拖动边缘圆点建立层级。</p></div>',
+      '<div class="help-card"><h4>用例图 <span class="help-badge">参与者 / 用例</span></h4><p>右键创建参与者、用例和系统边界，拖动圆点建立关联。</p></div>',
+      '<div class="help-card wide"><h4>时序图 <span class="help-badge">生命线 / 消息</span></h4><p>从一条生命线拖到另一条创建消息，拖回自身创建自调用，在空白处框选创建分组；分组支持 loop / alt / par 类型与分割线。</p></div>',
+      '<div class="help-card"><h4>数据流图 <span class="help-badge">实体 / 过程 / 存储</span></h4><p>右键创建外部实体、处理过程和存储，拖动圆点建立数据流。</p></div>',
+      '<div class="help-card"><h4>框架图 <span class="help-badge">层 / 模块</span></h4><p>右键创建层或模块，拖动圆点建立调用或数据流。</p></div>',
+      '</div>',
+      '<div class="help-section"><h3>通用操作</h3><ul>',
+      '<li>双击图形或连线编辑文字；Delete 键删除选中项</li>',
+      '<li>滚轮缩放；按住空格或鼠标中键平移画布；Ctrl+Z 撤销，Ctrl+Y 重做</li>',
+      '<li>Ctrl+S 保存，Ctrl+Shift+S 另存为；刷新后自动恢复本地草稿</li>',
+      '<li>浏览器会在选择文件、写盘、读取剪贴板时请求一次授权，这是浏览器限制；导入 Mermaid 也可用 Ctrl+V 粘贴</li>',
+      '</ul></div>'
+    ].join('');
+    openModal({ title: '使用帮助', body: body, actions: [{ label: '知道了', primary: true }] });
+  }
+
+  function clearChart() {
+    var body = document.createElement('p');
+    body.className = 'empty-note';
+    body.textContent = I18n.t('将清空当前「%s」的所有内容，此操作可以撤销。', I18n.t(Charts[type].name));
+    openModal({
+      title: '清空画布',
+      small: true,
+      body: body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '清空',
+          danger: true,
+          onClick: function (close) {
+            pushUndo();
+            replaceState(Charts[type].createEmpty());
+            sel = null;
+            preview = null;
+            close();
+            renderAll();
+            saveState();
+            toast('已清空画布');
+          }
+        }
+      ]
+    });
+  }
+
+  /* ---------------- api for sequence ---------------- */
+
+  var api = {
+    state: function () { return state; },
+    select: select,
+    pushUndo: pushUndo,
+    render: renderAll,
+    persist: saveState,
+    startDrag: startDrag,
+    setPreview: function (value) { preview = value; },
+    setHover: function (value) { hover = value; },
+    openEditor: openEditor,
+    mutate: mutate,
+    edit: editObject,
+    deleteObject: deleteObject,
+    addParticipant: addParticipant,
+    autoLayout: autoLayout,
+    fitView: fitView,
+    clearChart: clearChart,
+    toast: toast
+  };
+
+  global.App = {
+    mutate: mutate,
+    addNode: addNode,
+    addParticipant: addParticipant,
+    deleteObject: deleteObject,
+    editObject: editObject,
+    autoLayout: autoLayout,
+    fitView: fitView,
+    clearChart: clearChart,
+    toast: toast,
+    select: select,
+    findFreeSpot: findFreeSpot,
+    getState: function () { return state; },
+    getType: function () { return type; },
+    getProject: function () { return project; },
+    getLocation: function () { return location; },
+    getCurrentPage: currentPage,
+    newProject: newProjectFlow,
+    openProject: openProjectFlow,
+    closeProject: closeProjectFlow,
+    saveProject: saveProject,
+    exportMarkdown: exportMdFlow,
+    addPage: addPage,
+    renamePage: renamePage,
+    deletePage: deletePage,
+    movePage: movePage,
+    reorderPage: reorderPage,
+    switchPage: switchPage,
+    setType: setType
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})(window);

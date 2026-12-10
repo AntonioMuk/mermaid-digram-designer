@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mermaid 图表设计器</title>
+<link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <button type="button" class="menu-btn" id="btn-app-menu" title="主菜单" aria-label="主菜单" aria-haspopup="menu">
+        <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M3.4 5.6h13.2M3.4 10h13.2M3.4 14.4h13.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <div class="brand-mark">M</div>
+      <div class="brand-text">
+        <h1>Mermaid Designer</h1>
+        <p>让 AI 编码更简单的绘图工具</p>
+      </div>
+    </div>
+
+    <nav class="type-switch" id="type-switch" aria-label="图表类型" hidden></nav>
+
+    <div class="top-actions">
+      <button type="button" class="tool-btn icon-only" id="btn-undo" hidden title="撤销 (Ctrl+Z)" aria-label="撤销">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M7 6H4a1 1 0 0 0-1 1v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M4 9.5c1.8-3 3.6-4.5 6.2-4.5 3.4 0 6 2.3 6 5.4 0 3-2.6 5.1-6 5.1H7.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tool-btn icon-only" id="btn-redo" hidden title="重做 (Ctrl+Y)" aria-label="重做">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M13 6h3a1 1 0 0 1 1 1v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M16 9.5c-1.8-3-3.6-4.5-6.2-4.5-3.4 0-6 2.3-6 5.4 0 3 2.6 5.1 6 5.1h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <span class="top-sep" id="top-actions-sep" hidden></span>
+      <button type="button" class="tool-btn icon-only" id="btn-theme" title="切换到黑暗主题" aria-label="切换主题">
+        <svg id="theme-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10h1.8M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tool-btn icon-only" id="btn-help" title="使用帮助" aria-label="使用帮助">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.9 7.7a2.2 2.2 0 1 1 3.6 1.6c-.8.6-1.4 1.1-1.4 2.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.1" cy="14.3" r=".9" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="tool-btn lang-btn" id="btn-lang" title="切换语言" aria-label="切换语言" aria-haspopup="menu">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.8 10h14.4M10 2.8c2.2 2 3.4 4.4 3.4 7.2S12.2 15.2 10 17.2C7.8 15.2 6.6 12.8 6.6 10S7.8 4.8 10 2.8Z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+        <span class="lang-code" id="lang-code">中</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="toolbar" id="toolbar" hidden>
+    <div class="tool-group" id="create-tools"></div>
+    <span class="toolbar-divider"></span>
+    <button type="button" class="tool-btn" id="btn-layout" title="按层次重新排列图形">
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="7.4" y="2.6" width="5.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.6" y="13.2" width="5.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="12.2" y="13.2" width="5.2" height="4.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.8v3.4M10 10.2H5.2v3M10 10.2h4.8v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <span>自动排列</span>
+    </button>
+    <button type="button" class="tool-btn" id="btn-delete" title="删除选中 (Delete)">
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3.5 5.6h13M8 5.6V3.6h4v2M5.4 5.6l.9 10.8h7.4l.9-10.8M8.4 8.4v5.2M11.6 8.4v5.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>删除</span>
+    </button>
+    <label class="tool-toggle" id="activation-toggle" hidden>
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M2.4 10h3.4l1.9-4.7 3.1 9.4 2-4.7h4.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>激活条</span>
+      <input type="checkbox" id="chk-activation" checked />
+    </label>
+    <div class="toolbar-spacer"></div>
+    <div class="zoom-controls">
+      <button type="button" class="tool-btn" id="btn-zoom-out" title="缩小">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m12.4 12.4 3.8 3.8M6.4 8.6h4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>缩小</span>
+      </button>
+      <button type="button" class="tool-btn zoom-value" id="btn-zoom-reset" title="重置为 100%">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M4.2 10a5.8 5.8 0 1 0 1.9-4.3M4.2 4.2v4.1h4.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="zoom-label">100%</span>
+      </button>
+      <button type="button" class="tool-btn" id="btn-zoom-in" title="放大">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m12.4 12.4 3.8 3.8M6.4 8.6h4.4M8.6 6.4v4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>放大</span>
+      </button>
+      <button type="button" class="tool-btn" id="btn-fit" title="适应画布">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3.6 8V3.6H8M12 3.6h4.4V8M16.4 12v4.4H12M8 16.4H3.6V12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>适应画布</span>
+      </button>
+    </div>
+  </div>
+
+  <main class="stage">
+    <div class="empty-state" id="empty-state">
+      <div class="empty-card">
+        <h2>开始一个 Mermaid 工程</h2>
+        <div class="empty-actions">
+          <button type="button" class="empty-option" id="btn-empty-open">
+            <span class="empty-option-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 7.5V5.4c0-.6.5-1 1-1h4.2l1.9 2.2h8.9c.6 0 1 .4 1 1v1.4M3 7.5h16.4c.7 0 1.2.6 1.1 1.3l-1.6 8.2c-.1.6-.6 1-1.2 1H5.3c-.6 0-1.1-.4-1.2-1L2 8.8c-.2-.7.3-1.3 1-1.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            </span>
+            <span class="empty-option-title">打开工程（.mdd）</span>
+          </button>
+          <button type="button" class="empty-option" id="btn-empty-blank">
+            <span class="empty-option-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="3" width="12" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 7.5h5M7.5 11h5M17 15v6M14 18h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="empty-option-title">创建空白工程</span>
+          </button>
+          <button type="button" class="empty-option" id="btn-empty-template">
+            <span class="empty-option-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16.75 13.5v6.5M13.5 16.75h6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <span class="empty-option-title">从模板创建</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="canvas-wrap" hidden>
+      <svg class="canvas" id="canvas" xmlns="http://www.w3.org/2000/svg">
+        <defs id="canvas-defs"></defs>
+        <rect class="canvas-bg" data-hit="bg" x="0" y="0" width="100%" height="100%"></rect>
+        <g id="viewport">
+          <g id="layer-groups"></g>
+          <g id="layer-activation"></g>
+          <g id="layer-edges"></g>
+          <g id="layer-nodes"></g>
+          <g id="layer-overlay"></g>
+        </g>
+      </svg>
+      <div class="editor-layer" id="editor-layer"></div>
+    </div>
+
+    <div class="pagebar" id="pagebar" hidden>
+      <div class="page-tabs" id="page-tabs" data-no-i18n></div>
+      <button type="button" class="page-add" id="btn-add-page" title="新建画布页" aria-label="新建画布页">+</button>
+    </div>
+  </main>
+
+  <footer class="statusbar">
+    <span class="status-project" id="status-project" data-no-i18n hidden>
+      <span class="status-project-name" id="project-name">未打开工程</span>
+      <span class="dirty-star" id="project-star" hidden title="有未保存的更改">*</span>
+      <span class="status-project-path" id="project-path"></span>
+    </span>
+    <span class="status-right">
+      <span class="status-progress" id="status-progress" hidden aria-hidden="true"><span></span></span>
+      <span class="status-count" id="status-count"></span>
+    </span>
+  </footer>
+</div>
+
+<div class="canvas-tip" id="canvas-tip" hidden></div>
+<div class="context-menu" id="context-menu" hidden></div>
+<div class="modal-root" id="modal-root" hidden></div>
+
+<script src="js/util.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/locales/en.js"></script>
+<script src="js/locales/es.js"></script>
+<script src="js/locales/de.js"></script>
+<script src="js/locales/ja.js"></script>
+<script src="js/locales/el.js"></script>
+<script src="js/locales/ru.js"></script>
+<script src="js/render.js"></script>
+<script src="js/chart-hierarchy.js"></script>
+<script src="js/chart-usecase.js"></script>
+<script src="js/chart-dfd.js"></script>
+<script src="js/chart-sequence.js"></script>
+<script src="js/chart-framework.js"></script>
+<script src="js/mermaid.js"></script>
+<script src="js/project.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
