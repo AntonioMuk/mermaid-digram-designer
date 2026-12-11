@@ -2499,7 +2499,7 @@
         { id: 'sm-5', from: 'sp-order', to: 'sp-gateway', y: 398, text: '库存不足', dashed: true },
         { id: 'sm-6', from: 'sp-order', to: 'sp-order', y: 470, text: '生成订单记录', dashed: false, h: 44 },
         { id: 'sm-7', from: 'sp-order', to: 'sp-gateway', y: 534, text: '返回订单号', dashed: true },
-        { id: 'sm-8', from: 'sp-gateway', to: 'sp-client', y: 586, text: '下单成功', dashed: true }
+        { id: 'sm-8', from: 'sp-gateway', to: 'sp-client', y: 620, text: '下单成功', dashed: true }
       ],
       groups: [
         {
@@ -2531,19 +2531,19 @@
           text: '返回客户端',
           type: 'loop',
           x1: 120,
-          y1: 570,
+          y1: 580,
           x2: 700,
-          y2: 615,
-          pad: { l: 90, r: 90, t: 28, b: 34 },
+          y2: 660,
+          pad: { l: 90, r: 90, t: 38, b: 34 },
           dividers: [],
           msgIds: ['sm-8']
         }
       ],
       notes: [
-        { id: 'sn-1', kind: 'over', participants: ['sp-gateway'], text: '统一鉴权与限流', y: 150, groupId: null }
+        { id: 'sn-1', kind: 'over', participants: ['sp-gateway'], text: '统一鉴权与限流', y: 116, groupId: null }
       ],
       rects: [
-        { id: 'sr-1', colorKey: 2, color: RECT_EXPORT_COLORS[2], x1: 96, y1: 150, x2: 900, y2: 620, z: 0, aboveGroups: false }
+        { id: 'sr-1', colorKey: 2, color: RECT_EXPORT_COLORS[2], x1: 96, y1: 130, x2: 900, y2: 680, z: 0, aboveGroups: false }
       ],
       autonumber: true,
       bottomExtra: 0,

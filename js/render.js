@@ -219,8 +219,9 @@
       return { d: d, p1: p1, p2: p2, label: label, dashed: dashed, cfg: cfg, a: a, b: b };
     }
 
-    p1 = anchoredBorderPoint(a, aShape, chart.id === 'dfd' ? edge.fromAnchor : null, b.x, b.y);
-    p2 = anchoredBorderPoint(b, bShape, chart.id === 'dfd' ? edge.toAnchor : null, a.x, a.y);
+    var supportsAnchor = chart.id === 'dfd' || chart.id === 'framework';
+    p1 = anchoredBorderPoint(a, aShape, supportsAnchor ? edge.fromAnchor : null, b.x, b.y);
+    p2 = anchoredBorderPoint(b, bShape, supportsAnchor ? edge.toAnchor : null, a.x, a.y);
 
     var reverse = null;
     if (cfg.route !== 'curve' && cfg.route !== 'tree') {
@@ -257,7 +258,7 @@
         x: 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x,
         y: 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y
       };
-    } else if (chart.id === 'dfd' && edge.curve && isFinite(edge.curve.x) && isFinite(edge.curve.y)) {
+    } else if (supportsAnchor && edge.curve && isFinite(edge.curve.x) && isFinite(edge.curve.y)) {
       var ccx = edge.curve.x;
       var ccy = edge.curve.y;
       d = 'M' + p1.x + ',' + p1.y + ' Q' + ccx + ',' + ccy + ' ' + p2.x + ',' + p2.y;
@@ -552,7 +553,7 @@
       labelCache.set(edge.id, geom.label);
     }
 
-    if (selected && chart.id === 'dfd' && edge.kind === 'flow') {
+    if (selected && ((chart.id === 'dfd' && edge.kind === 'flow') || chart.id === 'framework')) {
       var hp = geom.label;
       var hg = U.svg('g', { 'data-hit': 'edge-curve', 'data-id': edge.id, class: 'edge-curve-handle' });
       hg.appendChild(U.svg('circle', {

@@ -38,11 +38,11 @@
       seqRectFill: 'rgba(72,161,190,0.22)',
       seqRectStroke: '#c9d6ea',
       seqRectColors: [
-        'rgba(72,161,190,0.22)',
-        'rgba(135,108,205,0.20)',
-        'rgba(205,94,143,0.19)',
-        'rgba(74,158,146,0.20)',
-        'rgba(112,126,150,0.20)'
+        'rgba(72,161,190,0.14)',
+        'rgba(135,108,205,0.13)',
+        'rgba(205,94,143,0.12)',
+        'rgba(74,158,146,0.13)',
+        'rgba(112,126,150,0.13)'
       ],
       seqActivation: '#dbe7fb',
       seqActivationStroke: '#7f9fd6',

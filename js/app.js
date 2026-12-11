@@ -2710,7 +2710,7 @@
     var edge = state.edges.find(function (x) { return x.id === edgeId; });
     if (!edge) return;
     var node = Render.nodeById(state, end === 'from' ? edge.from : edge.to);
-    if (type === 'dfd' && node) {
+    if ((type === 'dfd' || type === 'framework') && node) {
       var anchorKey = end + 'Anchor';
       var anchorMoved = false;
       startDrag({

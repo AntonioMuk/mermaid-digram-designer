@@ -1,7 +1,7 @@
 :root {
-  --bg: #eef2f8;
-  --canvas: #f8fafd;
-  --panel: #ffffff;
+  --bg: #d7dfe9;
+  --canvas: #e1e8f1;
+  --panel: #edf2f8;
   --border: #dfe6f1;
   --border-strong: #cdd8e9;
   --ink: #24324a;
@@ -298,7 +298,7 @@ button { font-family: inherit; }
   border-radius: 0;
   overflow: hidden;
   background-color: var(--canvas);
-  background-image: radial-gradient(#d3ddec 1.05px, transparent 1.05px);
+  background-image: radial-gradient(#bfcddd 1.05px, transparent 1.05px);
   background-size: 22px 22px;
   border: 0;
   box-shadow: none;
