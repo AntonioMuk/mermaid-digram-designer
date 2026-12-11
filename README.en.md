@@ -40,7 +40,7 @@ It addresses a few concrete problems:
 | Saving | Browsers with the File System Access API can write directly to a chosen folder; the first save creates a project folder and `project-name.mdd` inside it; if subfolders cannot be created, the `.mdd` is saved directly in the chosen folder |
 | Autosave | Every 5 minutes when a project file is linked and write permission is available; failures are reported without blocking editing |
 | Local draft | Every edit is mirrored to a browser draft, so a refresh or accidental close can be recovered |
-| Export | The whole project as per-type Markdown files; the current page as `.png`, `.md`, or Mermaid code on the clipboard |
+| Export | The whole project as per-type Markdown files; the current page as `.png`, `.svg`, `.html`, `.md`, or Mermaid code on the clipboard |
 | Auto layout | One-click layout for hierarchy, use case, sequence and data flow diagrams; the framework canvas is free-form |
 | Alignment and distribution | In framework diagrams, multi-selected nodes can be dragged together and aligned left/right/top/bottom, centered horizontally/vertically, or distributed with equal horizontal/vertical spacing |
 | Appearance and language | Light/dark theme; seven UI languages: Chinese, English, Español, Deutsch, 日本語, Ελληνικά, Русский |

@@ -415,4 +415,8 @@ window.I18nData.en = {
   '下单结果': 'Order result',
   '返回客户端': 'Return to client',
   '统一鉴权与限流': 'Unified authentication and rate limiting',
+  '导出页面到 .svg': 'Export page to .svg',
+  '导出页面到 .html': 'Export page to .html',
+  '已导出 SVG': 'SVG exported',
+  '已导出 HTML': 'HTML exported',
 };

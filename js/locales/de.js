@@ -396,4 +396,8 @@ window.I18nData.de = {
   '下单结果': 'Bestellergebnis',
   '返回客户端': 'An Client zurückgeben',
   '统一鉴权与限流': 'Einheitliche Authentifizierung und Ratenbegrenzung',
+  '导出页面到 .svg': 'Seite als .svg exportieren',
+  '导出页面到 .html': 'Seite als .html exportieren',
+  '已导出 SVG': 'SVG exportiert',
+  '已导出 HTML': 'HTML exportiert',
 };

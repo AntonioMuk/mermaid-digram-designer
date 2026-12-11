@@ -396,4 +396,8 @@ window.I18nData.es = {
   '下单结果': 'Resultado del pedido',
   '返回客户端': 'Devolver al cliente',
   '统一鉴权与限流': 'Autenticación y limitación de tráfico unificadas',
+  '导出页面到 .svg': 'Exportar página a .svg',
+  '导出页面到 .html': 'Exportar página a .html',
+  '已导出 SVG': 'SVG exportado',
+  '已导出 HTML': 'HTML exportado',
 };

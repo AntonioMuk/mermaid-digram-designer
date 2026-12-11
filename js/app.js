@@ -3117,7 +3117,9 @@
     clipboard: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.2" y="4" width="11.6" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.6 4V2.8c0-.5.3-.8.8-.8h3.2c.5 0 .8.3.8.8V4M7.4 8.2h5.2M7.4 11h5.2M7.4 13.8h3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     pageMd: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="2.8" width="9.6" height="12.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.6 6.4h4.4M6.6 9h4.4M12.6 14.2h4.2M14.7 12.1v4.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     upload: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.2V3.4M6.6 6.8 10 3.4l3.4 3.4M4 13.2v2.4c0 .7.5 1.2 1.2 1.2h9.6c.7 0 1.2-.5 1.2-1.2v-2.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    png: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="4" width="13.6" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7.4" cy="7.8" r="1.3" fill="currentColor"/><path d="m4.6 14 3.9-4.2 2.7 2.7 1.9-1.7 2.4 3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    png: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="4" width="13.6" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="7.4" cy="7.8" r="1.3" fill="currentColor"/><path d="m4.6 14 3.9-4.2 2.7 2.7 1.9-1.7 2.4 3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    svg: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h8l4 4v9H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 3.5v4h4M6.5 10h5M6.5 13h3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M14.5 13.5v4M12.5 15.5h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    html: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 3.5h13v13h-13z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m8.2 7-3 3 3 3M11.8 7l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   };
 
   function appMenuItems() {
@@ -3149,6 +3151,8 @@
         icon: MENU_ICONS.download,
         children: [
           { label: '导出页面到 .png', icon: MENU_ICONS.png, action: exportPNG },
+          { label: '导出页面到 .svg', icon: MENU_ICONS.svg, action: exportSVG },
+          { label: '导出页面到 .html', icon: MENU_ICONS.html, action: exportHTML },
           { label: '导出页面到 .md 文件', icon: MENU_ICONS.pageMd, action: downloadPageMermaidMd },
           { label: '导出页面到剪贴板（Mermaid）', icon: MENU_ICONS.clipboard, action: copyPageMermaid }
         ]
@@ -3863,9 +3867,11 @@
 
   /* ---------------- png ---------------- */
 
-  function exportPNG() {
+  function buildExportSvg() {
+    if (!state) return null;
     var prevSel = sel;
     var prevHover = hover;
+    var prevPreview = preview;
     sel = null;
     hover = null;
     preview = null;
@@ -3874,25 +3880,21 @@
     var restore = function () {
       sel = prevSel;
       hover = prevHover;
+      preview = prevPreview;
       renderAll();
     };
 
-    var bb;
-    try {
-      bb = refs.viewport.getBBox();
-    } catch (e) {
-      bb = null;
-    }
+    var bb = null;
+    try { bb = refs.viewport.getBBox(); } catch (e) { bb = null; }
     if (!bb || !bb.width || !bb.height) {
       restore();
       toast('当前画布为空，暂无可导出的内容');
-      return;
+      return null;
     }
 
     var pad = 42;
     var width = Math.ceil(bb.width + pad * 2);
     var height = Math.ceil(bb.height + pad * 2);
-    var exportBg = U.palette().exportBg || '#ffffff';
     var clone = refs.viewport.cloneNode(true);
     clone.removeAttribute('transform');
     Array.prototype.forEach.call(clone.querySelectorAll('.c-port, [data-hit="lifeline-resize"]'), function (port) {
@@ -3905,18 +3907,48 @@
       height: height,
       viewBox: (bb.x - pad) + ' ' + (bb.y - pad) + ' ' + width + ' ' + height
     });
-    var defs = refs.defs.cloneNode(true);
-    out.appendChild(defs);
+    out.appendChild(refs.defs.cloneNode(true));
     out.appendChild(U.svg('rect', {
-      x: bb.x - pad,
-      y: bb.y - pad,
-      width: width,
-      height: height,
-      fill: exportBg
+      x: bb.x - pad, y: bb.y - pad, width: width, height: height,
+      fill: U.palette().exportBg || '#ffffff'
     }));
     out.appendChild(clone);
+    return {
+      xml: new XMLSerializer().serializeToString(out),
+      width: width,
+      height: height,
+      restore: restore
+    };
+  }
 
-    var xml = new XMLSerializer().serializeToString(out);
+  function exportSVG() {
+    var data = buildExportSvg();
+    if (!data) return;
+    var name = Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.svg';
+    U.downloadText(name, '<?xml version="1.0" encoding="UTF-8"?>\n' + data.xml, 'image/svg+xml;charset=utf-8');
+    data.restore();
+    toast('已导出 SVG');
+  }
+
+  function exportHTML() {
+    var data = buildExportSvg();
+    if (!data) return;
+    var title = (currentPage() && currentPage().name) || Project.typeName(type);
+    var bg = U.palette().exportBg || '#ffffff';
+    var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + U.escapeHtml(title) + '</title><style>html,body{margin:0;min-height:100%;background:' + bg + ';}body{display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;}svg{max-width:100%;height:auto;display:block;}</style></head><body>' + data.xml + '</body></html>';
+    U.downloadText(Project.sanitize(title) + '.html', html, 'text/html;charset=utf-8');
+    data.restore();
+    toast('已导出 HTML');
+  }
+
+  function exportPNG() {
+    var data = buildExportSvg();
+    if (!data) return;
+    var width = data.width;
+    var height = data.height;
+    var exportBg = U.palette().exportBg || '#ffffff';
+    var xml = data.xml;
+
     var img = new Image();
     img.onload = function () {
       var scale = 2;
@@ -3931,16 +3963,16 @@
         canvas.toBlob(function (blob) {
           if (blob) U.downloadBlob(Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.png', blob);
           else toast('PNG 导出失败');
-          restore();
+          data.restore();
         }, 'image/png');
       } else {
         toast('当前浏览器不支持 PNG 导出');
-        restore();
+        data.restore();
       }
     };
     img.onerror = function () {
       toast('PNG 导出失败');
-      restore();
+      data.restore();
     };
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
   }
