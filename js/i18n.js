@@ -153,6 +153,7 @@
     });
     (state.nodes || []).forEach(function (n) { n.text = tr(n.text); });
     (state.edges || []).forEach(function (e) { e.text = tr(e.text); });
+    (state.notes || []).forEach(function (n) { n.text = tr(n.text); });
     return state;
   }
 

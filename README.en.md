@@ -33,7 +33,7 @@ It addresses a few concrete problems:
 | Capability | Details |
 | --- | --- |
 | Five diagram types | Hierarchy, use case, sequence, data flow, framework |
-| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, right-click to create groups (sequence diagrams), undo/redo |
+| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, right-click to create groups (sequence diagrams), multi-select and drag as a group, undo/redo |
 | Two-way Mermaid | Export the current page as Mermaid, or import Mermaid to replace the current page |
 | Multi-page project | Multiple canvas pages per diagram type; rename tabs by double-click, use the context menu, or drag to reorder |
 | Project file | `.mdd` (JSON) stores the project name, every page and canvas view state |
@@ -41,9 +41,10 @@ It addresses a few concrete problems:
 | Autosave | Every 5 minutes when a project file is linked and write permission is available; failures are reported without blocking editing |
 | Local draft | Every edit is mirrored to a browser draft, so a refresh or accidental close can be recovered |
 | Export | The whole project as per-type Markdown files; the current page as `.png`, `.md`, or Mermaid code on the clipboard |
-| Auto layout | One-click layout for all five diagram types |
+| Auto layout | One-click layout for hierarchy, use case, sequence and data flow diagrams; the framework canvas is free-form |
+| Alignment and distribution | In framework diagrams, multi-selected nodes can be dragged together and aligned left/right/top/bottom, centered horizontally/vertically, or distributed with equal horizontal/vertical spacing |
 | Appearance and language | Light/dark theme; seven UI languages: Chinese, English, Español, Deutsch, 日本語, Ελληνικά, Русский |
-| Shortcuts | `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Delete`, wheel to zoom |
+| Shortcuts | `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Delete`, wheel to zoom; framework diagrams also support alignment/distribution shortcuts |
 
 ## Quick start
 
@@ -74,7 +75,7 @@ You can also double-click `index.html`. Editing, drawing and export do not requi
 3. **Create shapes** — click an element in the toolbar, or right-click the empty canvas and choose an element. Hierarchy diagrams can also add child nodes.
 4. **Connect shapes** — drag from a shape's edge handle to another shape. In a sequence diagram, dragging back to the same lifeline creates a self-call.
 5. **Edit text** — double-click a shape or connector, type, and press Enter.
-6. **Tidy up** — `Delete` removes the selection, Auto layout reflows the current page, and `Ctrl+Z` undoes changes.
+6. **Tidy up** — `Delete` removes the selection. Auto layout is available for hierarchy, use case, sequence and data flow diagrams; framework diagrams stay free-form. `Ctrl+Z` undoes changes.
 7. **Manage pages** — use `+` at the bottom to add a page; double-click a tab to rename it, use its context menu to delete or move it, or drag tabs to reorder.
 8. **Save** — press `Ctrl+S`. The first save asks for a folder and creates a project folder containing `project-name.mdd`; later saves write back to that file.
 9. **Export** — top-left menu → Export project to .md, choose a target folder, and Markdown files are generated per diagram type.
@@ -129,9 +130,9 @@ flowchart TD
 | --- | --- | --- | --- |
 | Hierarchy | Node | Hierarchy link | `flowchart TD` |
 | Use case | Actor, use case, system boundary | Association, include, extend, generalization | `flowchart LR`; boundaries are canvas-only |
-| Sequence | Lifeline, message, group, divider | Sync/async message, self-call | `sequenceDiagram` (`loop` / `alt` / `par`) |
+| Sequence | Lifeline, message, group, divider, note, stage frame | Sync/async message, self-call | `sequenceDiagram` (`loop` / `alt` / `par` / `opt`) |
 | Data flow | External entity, process, data store | Data flow | `flowchart LR` |
-| Framework | Layer, module | Call, data flow | `flowchart TB` with `subgraph` |
+| Framework | Layer, child layer, module | Call, data flow | `flowchart TB` with nested `subgraph` (layer/child-layer hierarchy) |
 
 ## Keyboard shortcuts
 
@@ -141,6 +142,9 @@ flowchart TD
 | Undo / redo | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z` also redoes) |
 | Delete selection | `Delete` |
 | Edit selected shape | `Enter`, or double-click |
+| Framework align left/right/top/bottom | `Ctrl+←` / `Ctrl+→` / `Ctrl+↑` / `Ctrl+↓` |
+| Framework center horizontally/vertically | `Ctrl+H` / `Ctrl+V` |
+| Framework equal horizontal/vertical spacing | `Ctrl+Shift+H` / `Ctrl+Shift+V` |
 | Zoom canvas | Mouse wheel |
 | Pan canvas | Hold Space and drag, or drag with the middle mouse button |
 | Clear selection / close menu or dialog | `Esc` |
@@ -156,7 +160,7 @@ mermaid-digram-designer/
 └── js/
     ├── app.js            # menus, tabs, zoom, selection, import/export
     ├── render.js         # SVG rendering layer
-    ├── chart-*.js        # per-type model, default content, auto layout and serialization
+    ├── chart-*.js        # per-type model, default content, rendering and serialization
     ├── mermaid.js        # Mermaid parser and generator
     ├── project.js        # project model, .mdd I/O, folder writes and drafts
     ├── i18n.js           # i18n runtime
@@ -186,9 +190,9 @@ Autosave only runs when a project file is already linked and write permission is
 ## Known limitations
 
 - Only the five diagram types above are supported. `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `mindmap` and similar types are rejected with an explanatory message.
-- Sequence groups support `loop`, `alt` and `par`; other nesting types such as `critical` and `break` are not supported.
+- Sequence groups support `loop`, `alt`, `par` and `opt`; other nesting types such as `critical` and `break` are not supported.
 - Direct folder writes require a Chromium-based browser; other browsers fall back to downloads.
-- The canvas is free-form; auto layout preserves structure, not aesthetics.
+- Framework diagrams are free-form and do not provide auto layout; auto layout in the other diagram types preserves structure, not aesthetics.
 - Clipboard reading depends on the browser and on whether the page is served from `file://` or `http(s)`.
 
 ## Feedback and translations

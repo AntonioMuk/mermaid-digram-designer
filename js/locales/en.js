@@ -405,5 +405,14 @@ window.I18nData.en = {
   '已建立连线': 'Connector created',
   '数据流端点已改接': 'Flow endpoint reconnected',
   '已自动排列': 'Auto-arranged',
-  '该位置为只读，无法写入': 'The location is read-only'
+  '该位置为只读，无法写入': 'The location is read-only',
+  // ---- template sample text ----
+  '表现层': 'Presentation layer',
+  '缓存子层': 'Cache sublayer',
+  'Web 客户端': 'Web client',
+  '移动端': 'Mobile',
+  '缓存代理': 'Cache proxy',
+  '下单结果': 'Order result',
+  '返回客户端': 'Return to client',
+  '统一鉴权与限流': 'Unified authentication and rate limiting',
 };

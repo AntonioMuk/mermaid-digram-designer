@@ -3,8 +3,10 @@
 
   var U = global.U;
 
-  function node(id, kind, x, y, text, w, h) {
-    return { id: id, kind: kind, x: x, y: y, w: w, h: h, text: text };
+  function node(id, kind, x, y, text, w, h, parentId) {
+    var n = { id: id, kind: kind, x: x, y: y, w: w, h: h, text: text };
+    if (parentId) n.containerId = parentId;
+    return n;
   }
 
   function edge(id, from, to, kind, text) {
@@ -76,12 +78,12 @@
           node('uc-boundary', 'boundary', 700, 400, '在线课程平台', 700, 440),
           node('uc-actor-student', 'actor', 190, 400, '学生', 64, 96),
           node('uc-actor-teacher', 'actor', 1140, 400, '教师', 64, 96),
-          node('uc-browse', 'usecase', 520, 280, '浏览课程', 172, 76),
-          node('uc-pay', 'usecase', 520, 390, '支付课程', 172, 76),
-          node('uc-homework', 'usecase', 560, 500, '提交作业', 172, 76),
-          node('uc-buy', 'usecase', 810, 280, '购买课程', 172, 76),
-          node('uc-watch', 'usecase', 880, 390, '观看视频', 172, 76),
-          node('uc-grade', 'usecase', 860, 500, '批改作业', 172, 76)
+          node('uc-browse', 'usecase', 520, 280, '浏览课程', 172, 76, 'uc-boundary'),
+          node('uc-pay', 'usecase', 520, 390, '支付课程', 172, 76, 'uc-boundary'),
+          node('uc-homework', 'usecase', 560, 500, '提交作业', 172, 76, 'uc-boundary'),
+          node('uc-buy', 'usecase', 810, 280, '购买课程', 172, 76, 'uc-boundary'),
+          node('uc-watch', 'usecase', 880, 390, '观看视频', 172, 76, 'uc-boundary'),
+          node('uc-grade', 'usecase', 860, 500, '批改作业', 172, 76, 'uc-boundary')
         ],
         edges: [
           edge('uce-1', 'uc-actor-student', 'uc-browse', 'assoc'),
@@ -90,7 +92,8 @@
           edge('uce-4', 'uc-actor-teacher', 'uc-buy', 'assoc'),
           edge('uce-5', 'uc-actor-teacher', 'uc-watch', 'assoc'),
           edge('uce-6', 'uc-actor-teacher', 'uc-grade', 'assoc'),
-          edge('uce-7', 'uc-buy', 'uc-pay', 'include')
+          edge('uce-7', 'uc-buy', 'uc-pay', 'include'),
+          edge('uce-8', 'uc-watch', 'uc-browse', 'extend')
         ],
         view: { x: 0, y: 0, k: 1 }
       };

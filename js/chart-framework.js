@@ -3,8 +3,10 @@
 
   var U = global.U;
 
-  function node(id, kind, x, y, text, w, h) {
-    return { id: id, kind: kind, x: x, y: y, w: w, h: h, text: text };
+  function node(id, kind, x, y, text, w, h, parentId) {
+    var n = { id: id, kind: kind, x: x, y: y, w: w, h: h, text: text };
+    if (parentId) n.containerId = parentId;
+    return n;
   }
 
   function edge(id, from, to, kind, text) {
@@ -59,18 +61,20 @@
         nodes: [
           node('fw-layer-ui', 'layer', 500, 190, '表现层', 900, 170),
           node('fw-layer-biz', 'layer', 500, 400, '业务层', 900, 170),
-          node('fw-layer-data', 'layer', 500, 610, '数据层', 900, 170),
+          node('fw-layer-data', 'layer', 500, 610, '数据层', 900, 260),
+          node('fw-layer-cache', 'layer', 500, 690, '缓存子层', 420, 90, 'fw-layer-data'),
 
-          node('fw-web', 'module', 260, 170, 'Web 客户端', 160, 60),
-          node('fw-mobile', 'module', 460, 170, '移动端', 160, 60),
-          node('fw-api', 'module', 700, 170, 'API 网关', 160, 60),
+          node('fw-web', 'module', 260, 170, 'Web 客户端', 160, 60, 'fw-layer-ui'),
+          node('fw-mobile', 'module', 460, 170, '移动端', 160, 60, 'fw-layer-ui'),
+          node('fw-api', 'module', 700, 170, 'API 网关', 160, 60, 'fw-layer-ui'),
 
-          node('fw-order', 'module', 250, 382, '订单服务', 170, 60),
-          node('fw-stock', 'module', 500, 382, '库存服务', 170, 60),
-          node('fw-user', 'module', 750, 382, '用户服务', 170, 60),
+          node('fw-order', 'module', 250, 382, '订单服务', 170, 60, 'fw-layer-biz'),
+          node('fw-stock', 'module', 500, 382, '库存服务', 170, 60, 'fw-layer-biz'),
+          node('fw-user', 'module', 750, 382, '用户服务', 170, 60, 'fw-layer-biz'),
 
-          node('fw-mysql', 'module', 390, 592, 'MySQL', 170, 60),
-          node('fw-cache', 'module', 650, 592, 'Redis', 170, 60)
+          node('fw-mysql', 'module', 390, 592, 'MySQL', 170, 60, 'fw-layer-data'),
+          node('fw-cache', 'module', 650, 592, 'Redis', 170, 60, 'fw-layer-data'),
+          node('fw-cache-proxy', 'module', 500, 690, '缓存代理', 150, 44, 'fw-layer-cache')
         ],
         edges: [
           edge('fw-e1', 'fw-web', 'fw-api', 'call'),
@@ -78,7 +82,8 @@
           edge('fw-e3', 'fw-api', 'fw-order', 'call'),
           edge('fw-e4', 'fw-api', 'fw-stock', 'call'),
           edge('fw-e5', 'fw-order', 'fw-mysql', 'data'),
-          edge('fw-e6', 'fw-stock', 'fw-cache', 'data')
+          edge('fw-e6', 'fw-stock', 'fw-cache', 'data'),
+          edge('fw-e7', 'fw-order', 'fw-cache-proxy', 'data')
         ],
         view: { x: 0, y: 0, k: 1 }
       };
@@ -148,15 +153,45 @@
 
     mermaid: function (st) {
       var ids = new Map();
-      var lines = ['flowchart TB'];
-      (st.nodes || []).forEach(function (n, i) {
-        ids.set(n.id, 'n' + (i + 1));
-        if (n.kind === 'layer') {
-          lines.push('  ' + ids.get(n.id) + '["' + U.mermaidText(n.text) + '"]');
-        } else {
-          lines.push('  ' + ids.get(n.id) + '("' + U.mermaidText(n.text) + '")');
-        }
+      var layers = (st.nodes || []).filter(function (n) { return n.kind === 'layer'; });
+      var modules = (st.nodes || []).filter(function (n) { return n.kind === 'module'; });
+      layers.forEach(function (n, i) { ids.set(n.id, 'L' + (i + 1)); });
+      modules.forEach(function (n, i) { ids.set(n.id, 'n' + (i + 1)); });
+
+      var children = {};
+      (st.nodes || []).forEach(function (n) {
+        var pid = n.containerId || '';
+        (children[pid] = children[pid] || []).push(n);
       });
+      function sortItems(list) {
+        return list.slice().sort(function (a, b) {
+          return (a.y - b.y) || (a.x - b.x);
+        });
+      }
+
+      var lines = ['flowchart TB'];
+      function emitLayer(layer, indent, stack) {
+        var pad = '  '.repeat(indent);
+        lines.push(pad + 'subgraph ' + ids.get(layer.id) + '["' + U.mermaidText(layer.text) + '"]');
+        var nextStack = stack.concat(layer.id);
+        sortItems(children[layer.id] || []).forEach(function (child) {
+          if (child.kind === 'layer') {
+            if (nextStack.indexOf(child.id) < 0) emitLayer(child, indent + 1, nextStack);
+          } else if (child.kind === 'module') {
+            lines.push('  '.repeat(indent + 1) + ids.get(child.id) + '["' + U.mermaidText(child.text) + '"]');
+          }
+        });
+        lines.push(pad + 'end');
+      }
+
+      var roots = sortItems(children[''] || []);
+      roots.forEach(function (n) {
+        if (n.kind === 'layer') emitLayer(n, 1, []);
+      });
+      roots.forEach(function (n) {
+        if (n.kind !== 'layer') lines.push('  ' + ids.get(n.id) + '["' + U.mermaidText(n.text) + '"]');
+      });
+
       (st.edges || []).forEach(function (e) {
         var from = ids.get(e.from);
         var to = ids.get(e.to);

@@ -400,8 +400,8 @@
       grp.appendChild(U.svg('rect', {
         x: g.x1, y: g.y1, width: Math.max(10, g.x2 - g.x1), height: Math.max(10, g.y2 - g.y1),
         rx: GROUP_RX,
-        fill: pal.groupFillOpaque || '#ffffff',
-        'fill-opacity': 0.4,
+        fill: colors.fill || pal.groupFill || 'none',
+        'fill-opacity': 1,
         stroke: selected ? colors.tag : colors.stroke,
         'stroke-width': selected ? 2 : 1.4,
         'stroke-dasharray': '8 6'
@@ -2513,10 +2513,38 @@
           pad: { l: 90, r: 90, t: 34, b: 38 },
           dividers: [{ id: 'sd-1', y: 372, text: '库存不足' }],
           msgIds: ['sm-3', 'sm-4', 'sm-5']
+        },
+        {
+          id: 'sg-opt',
+          text: '下单结果',
+          type: 'opt',
+          x1: 500,
+          y1: 442,
+          x2: 760,
+          y2: 560,
+          pad: { l: 90, r: 90, t: 30, b: 36 },
+          dividers: [],
+          msgIds: ['sm-6', 'sm-7']
+        },
+        {
+          id: 'sg-loop',
+          text: '返回客户端',
+          type: 'loop',
+          x1: 120,
+          y1: 570,
+          x2: 700,
+          y2: 615,
+          pad: { l: 90, r: 90, t: 28, b: 34 },
+          dividers: [],
+          msgIds: ['sm-8']
         }
       ],
-      notes: [],
-      rects: [],
+      notes: [
+        { id: 'sn-1', kind: 'over', participants: ['sp-gateway'], text: '统一鉴权与限流', y: 150, groupId: null }
+      ],
+      rects: [
+        { id: 'sr-1', colorKey: 2, color: RECT_EXPORT_COLORS[2], x1: 96, y1: 150, x2: 900, y2: 620, z: 0, aboveGroups: false }
+      ],
       autonumber: true,
       bottomExtra: 0,
       view: { x: 0, y: 0, k: 1 }

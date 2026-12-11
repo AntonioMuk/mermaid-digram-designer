@@ -386,5 +386,14 @@ window.I18nData.de = {
   '这两个图形之间已有连线': 'Diese Formen sind bereits verbunden',
   '已建立连线': 'Verbindung erstellt',
   '数据流端点已改接': 'Flussende neu verbunden',
-  '已自动排列': 'Automatisch angeordnet'
+  '已自动排列': 'Automatisch angeordnet',
+  // ---- template sample text ----
+  '表现层': 'Präsentationsschicht',
+  '缓存子层': 'Cache-Teilschicht',
+  'Web 客户端': 'Web-Client',
+  '移动端': 'Mobilgerät',
+  '缓存代理': 'Cache-Proxy',
+  '下单结果': 'Bestellergebnis',
+  '返回客户端': 'An Client zurückgeben',
+  '统一鉴权与限流': 'Einheitliche Authentifizierung und Ratenbegrenzung',
 };

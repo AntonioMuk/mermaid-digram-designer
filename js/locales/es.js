@@ -386,5 +386,14 @@ window.I18nData.es = {
   '这两个图形之间已有连线': 'Estas formas ya están conectadas',
   '已建立连线': 'Conector creado',
   '数据流端点已改接': 'Extremo del flujo reconectado',
-  '已自动排列': 'Ordenado automáticamente'
+  '已自动排列': 'Ordenado automáticamente',
+  // ---- template sample text ----
+  '表现层': 'Capa de presentación',
+  '缓存子层': 'Subcapa de caché',
+  'Web 客户端': 'Cliente web',
+  '移动端': 'Móvil',
+  '缓存代理': 'Proxy de caché',
+  '下单结果': 'Resultado del pedido',
+  '返回客户端': 'Devolver al cliente',
+  '统一鉴权与限流': 'Autenticación y limitación de tráfico unificadas',
 };
