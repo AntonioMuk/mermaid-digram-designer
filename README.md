@@ -80,6 +80,48 @@ npx serve .
 8. **保存工程**：`Ctrl+S`。首次保存会要求选择目录，并在其中创建「工程名」文件夹与「工程名.mdd」；之后保存直接写回该文件。
 9. **导出**：左上角菜单 →「导出工程到 .md」，选择目标目录后按图表类型生成 Markdown 文件。
 
+## Windows 便携 EXE 与安装包
+
+仓库提供自包含的 Electron 打包脚本，不会修改应用源码：
+
+```powershell
+# 完整打包：便携 EXE + 安装包
+.\package-windows.bat
+
+# 复用已安装依赖，重新打包
+.\package-windows.ps1 -SkipInstall
+
+# 只打便携 EXE，不生成安装包
+.\package-windows.ps1 -SkipInstall -SkipInstaller
+```
+
+常用参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `-SkipInstall` | 跳过 npm 依赖安装，复用 `.desktop-build` |
+| `-SkipInstaller` | 只构建便携 EXE，不生成安装包 |
+| `-Version 1.2.0` | 指定版本号 |
+| `-Registry <url>` | 指定 npm registry |
+| `-PrepareOnly` | 只生成 Electron 外壳，不安装依赖、不构建 |
+
+产物：
+
+- 便携 EXE：`.desktop-dist\MermaidDesigner-portable.exe`
+- 安装包：`releases\MermaidDesigner-Setup-<版本>.exe`
+
+安装器允许选择安装位置，并在该位置下创建 `mermaid-digram-designer` 目录，只复制或替换应用 EXE。桌面快捷方式默认勾选，安装时可在“组件选择”页面取消。
+
+桌面外壳在打包层放开文件打开/保存、目录写入、剪贴板和下载权限；下载文件自动保存到系统下载目录。`.desktop-build`、`.desktop-dist` 和 `releases` 都是构建产物，已加入 `.gitignore`。
+
+安装包也可以单独生成：
+
+```powershell
+.\build-installer.ps1 -Version 1.0.0 -PortableExe .desktop-dist\MermaidDesigner-portable.exe
+```
+
+构建要求：Windows、Node.js 18+、npm。首次构建需联网下载 Electron 依赖。产物未签名，Windows SmartScreen 可能提示未知发布者。
+
 ## 导出结构
 
 「导出工程到 .md」会按当前工程的页面生成目录树，例如：

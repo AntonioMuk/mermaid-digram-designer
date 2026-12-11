@@ -80,6 +80,48 @@ You can also double-click `index.html`. Editing, drawing and export do not requi
 8. **Save** — press `Ctrl+S`. The first save asks for a folder and creates a project folder containing `project-name.mdd`; later saves write back to that file.
 9. **Export** — top-left menu → Export project to .md, choose a target folder, and Markdown files are generated per diagram type.
 
+## Windows portable EXE and installer
+
+The repository includes a self-contained Electron packaging script that does not modify the application source:
+
+```powershell
+# Full build: portable EXE + installer
+.\package-windows.bat
+
+# Reuse installed dependencies
+.\package-windows.ps1 -SkipInstall
+
+# Build only the portable EXE, without an installer
+.\package-windows.ps1 -SkipInstall -SkipInstaller
+```
+
+Common options:
+
+| Option | Purpose |
+| --- | --- |
+| `-SkipInstall` | Skip npm dependency installation and reuse `.desktop-build` |
+| `-SkipInstaller` | Skip installer generation and build only the portable EXE |
+| `-Version 1.2.0` | Set the build version |
+| `-Registry <url>` | Override the npm registry |
+| `-PrepareOnly` | Generate the Electron wrapper only; do not install or build |
+
+Outputs:
+
+- Portable EXE: `.desktop-dist\MermaidDesigner-portable.exe`
+- Installer: `releases\MermaidDesigner-Setup-<version>.exe`
+
+The installer lets the user choose an install location, creates a `mermaid-digram-designer` directory there, and copies or replaces only the application EXE. The desktop shortcut is selected by default and can be cleared on the “Select Components” page.
+
+The desktop wrapper enables file open/save, directory write, clipboard and download permissions at the packaging layer. Downloads are saved automatically to the system Downloads folder. `.desktop-build`, `.desktop-dist` and `releases` are build artifacts and are ignored by Git.
+
+The installer can also be generated separately:
+
+```powershell
+.\build-installer.ps1 -Version 1.0.0 -PortableExe .desktop-dist\MermaidDesigner-portable.exe
+```
+
+Build requirements: Windows, Node.js 18+ and npm. The first build downloads Electron dependencies. Outputs are unsigned, so Windows SmartScreen may warn about an unknown publisher.
+
 ## Export layout
 
 Export project to .md produces a tree based on the current project, for example:

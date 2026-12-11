@@ -2,6 +2,7 @@ param(
   [string]$Version = "1.0.0",
   [string]$Registry = "https://registry.npmjs.org",
   [switch]$SkipInstall,
+  [switch]$SkipInstaller,
   [switch]$PrepareOnly
 )
 
@@ -20,7 +21,10 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
 }
 
 if ((Test-Path $BuildDir) -and (-not $SkipInstall)) { Remove-Item -LiteralPath $BuildDir -Recurse -Force }
-if (Test-Path $DistDir) { Remove-Item -LiteralPath $DistDir -Recurse -Force }
+if ((Test-Path $DistDir) -and (-not $PrepareOnly)) {
+  try { Remove-Item -LiteralPath $DistDir -Recurse -Force }
+  catch { Write-Warning ("Could not fully clean the previous output directory: " + $_.Exception.Message) }
+}
 if (Test-Path $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
 New-Item -ItemType Directory -Path $BuildDir, $DistDir, $AppDir -Force | Out-Null
 
@@ -257,3 +261,14 @@ Write-Host ("  " + $exe.FullName)
 Write-Host ("  " + [math]::Round($exe.Length / 1MB, 1) + " MB")
 Write-Host ""
 Write-Host "Double-click the EXE to run. Portable data is stored next to the EXE in MermaidDesigner-data."
+
+if (-not $SkipInstaller) {
+  $installerScript = Join-Path $Root "build-installer.ps1"
+  if (Test-Path $installerScript) {
+    Write-Host ""
+    Write-Host "Building installer..."
+    & $installerScript -Version $Version -PortableExe $exe.FullName -OutputDir (Join-Path $Root "releases")
+  } else {
+    Write-Warning "build-installer.ps1 was not found; skipping installer generation."
+  }
+}
