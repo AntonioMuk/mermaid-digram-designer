@@ -1,12 +1,28 @@
+[CmdletBinding()]
 param(
   [string]$Version = "1.0.0",
   [string]$Registry = "https://registry.npmjs.org",
-  [switch]$SkipInstall,
-  [switch]$SkipInstaller,
-  [switch]$PrepareOnly
+  # Mirror used to download the Electron binary; set to "" to use the default GitHub URL.
+  [string]$ElectronMirror = "https://npmmirror.com/mirrors/electron/",
+  # Wipe .desktop-build / .desktop-dist and reinstall dependencies from scratch.
+  [switch]$Clean,
+  # Build only the portable EXE and skip the NSIS setup package.
+  [Alias("SkipInstaller")]
+  [switch]$NoSetup,
+  # Only write main.js / package.json / web assets, then stop.
+  [Alias("PrepareOnly")]
+  [switch]$WrapperOnly,
+  # Kept for backwards compatibility; reusing dependencies is now the default.
+  [Alias("SkipInstall")]
+  [switch]$ReuseDeps
 )
 
 $ErrorActionPreference = "Stop"
+
+function Write-Step {
+  param([string]$Message)
+  Write-Host ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Message)
+}
 
 $Root = $PSScriptRoot
 $BuildDir = Join-Path $Root ".desktop-build"
@@ -20,17 +36,119 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
   throw "npm is required. Install Node.js 18 or newer first."
 }
 
-if ((Test-Path $BuildDir) -and (-not $SkipInstall)) { Remove-Item -LiteralPath $BuildDir -Recurse -Force }
-if ((Test-Path $DistDir) -and (-not $PrepareOnly)) {
-  try { Remove-Item -LiteralPath $DistDir -Recurse -Force }
-  catch { Write-Warning ("Could not fully clean the previous output directory: " + $_.Exception.Message) }
+# Only one packaging run may write into the build folders; a second run would delete
+# package.json / node_modules while the first one is still using them.
+$buildLock = New-Object System.Threading.Mutex($false, "MermaidDesigner-Packaging")
+if (-not $buildLock.WaitOne(0)) {
+  throw "Another packaging run is already in progress. Wait for it to finish (or close its window) and try again."
 }
-if (Test-Path $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
+
+function Close-ProcessesLockingPath {
+  param([string]$Directory)
+
+  $prefix = $Directory.TrimEnd('\') + '\'
+  $candidates = @()
+  foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+    if ($proc.Id -eq $PID) { continue }
+    $exe = $null
+    try { $exe = $proc.Path } catch { $exe = $null }
+    if ($exe -and $exe.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+      $candidates += $proc
+    }
+  }
+
+  if ($candidates.Count -eq 0) {
+    foreach ($name in @("Mermaid Designer", "MermaidDesigner", "electron")) {
+      $candidates += @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+    }
+  }
+
+  $candidates = @($candidates | Where-Object { $_ -and ($_.Id -ne $PID) } | Sort-Object Id -Unique)
+  if ($candidates.Count -eq 0) { return $false }
+
+  foreach ($proc in $candidates) {
+    try {
+      if (-not $proc.HasExited -and $proc.MainWindowHandle -ne 0) { $proc.CloseMainWindow() | Out-Null }
+    } catch { }
+  }
+  Start-Sleep -Milliseconds 1200
+
+  foreach ($proc in $candidates) {
+    $exited = $false
+    try {
+      if ($proc.HasExited) {
+        $exited = $true
+      } else {
+        $proc.Kill()
+        $exited = $proc.WaitForExit(3000)
+        if (-not $exited) { $exited = $proc.HasExited }
+      }
+    } catch {
+      try { $exited = $proc.HasExited } catch { $exited = $false }
+    }
+    if ($exited) {
+      Write-Host ("Closed process " + $proc.ProcessName + " (PID " + $proc.Id + ") that was locking the build folder.")
+    } else {
+      Write-Warning ("Cannot close " + $proc.ProcessName + " (PID " + $proc.Id + "). Close its window manually, then run the script again.")
+    }
+  }
+  Start-Sleep -Milliseconds 800
+  return $true
+}
+
+function Remove-BuildOutput {
+  param([string]$Path)
+
+  if (-not (Test-Path $Path)) { return }
+  try {
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+    return
+  } catch {
+    $reason = $_.Exception.Message
+  }
+
+  if (Close-ProcessesLockingPath $Path) {
+    try {
+      Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+      return
+    } catch {
+      $reason = $_.Exception.Message
+    }
+  }
+
+  Write-Warning ("Could not fully clean the previous output directory: " + $reason)
+}
+
+$builderCmd = Join-Path $BuildDir "node_modules\.bin\electron-builder.cmd"
+$electronExe = Join-Path $BuildDir "node_modules\electron\dist\electron.exe"
+# Dependencies count as ready only when both electron-builder and the Electron binary exist;
+# a half-finished install (postinstall aborted) must be reinstalled.
+$depsReady = (Test-Path $builderCmd) -and (Test-Path $electronExe)
+
+if ($Clean) {
+  Write-Step "Cleaning .desktop-build and .desktop-dist (dependencies will be reinstalled)"
+  Remove-BuildOutput $BuildDir
+  Remove-BuildOutput $DistDir
+  $depsReady = $false
+} elseif (-not $WrapperOnly) {
+  Write-Step "Cleaning previous build output (.desktop-dist)"
+  Remove-BuildOutput $DistDir
+}
+
+if (Test-Path $AppDir) { Remove-BuildOutput $AppDir }
 New-Item -ItemType Directory -Path $BuildDir, $DistDir, $AppDir -Force | Out-Null
 
+Write-Step "Staging web assets into .desktop-build\web"
 Copy-Item -LiteralPath (Join-Path $Root "index.html") -Destination $AppDir
 Copy-Item -LiteralPath (Join-Path $Root "css") -Destination $AppDir -Recurse
 Copy-Item -LiteralPath (Join-Path $Root "js") -Destination $AppDir -Recurse
+Copy-Item -LiteralPath (Join-Path $Root "icon") -Destination $AppDir -Recurse
+
+$appIcon = Join-Path $Root "icon\app-icon.ico"
+if (-not (Test-Path $appIcon)) {
+  throw "Application icon not found: $appIcon"
+}
+Copy-Item -LiteralPath $appIcon -Destination (Join-Path $BuildDir "app-icon.ico")
 
 $mainJs = @'
 const { app, BrowserWindow, Menu, protocol, session } = require("electron");
@@ -211,6 +329,7 @@ $packageJson = @'
       "web/**/*"
     ],
     "win": {
+      "icon": "app-icon.ico",
       "target": [
         {
           "target": "portable",
@@ -227,25 +346,28 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "main.js"), $mainJs, $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "package.json"), $packageJson.Replace("__VERSION__", $Version), $utf8NoBom)
 
-Write-Host "Prepared Electron wrapper at $BuildDir"
+Write-Step "Electron wrapper written to .desktop-build"
 
-if ($PrepareOnly) {
-  Write-Host "PrepareOnly specified; skipped npm install and EXE build."
+if ($WrapperOnly) {
+  Write-Host "WrapperOnly specified; skipped npm install and EXE build."
   exit 0
 }
 
 Push-Location $BuildDir
 try {
-  if (-not $SkipInstall) {
-    Write-Host ("Installing Electron build dependencies from " + $Registry + "...")
+  if (-not $depsReady) {
+    Write-Step ("Installing Electron build dependencies from " + $Registry + " (one time only)")
+    if ($ElectronMirror) { $env:ELECTRON_MIRROR = $ElectronMirror }
     npm install --registry $Registry --no-audit --no-fund --loglevel=error
     if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+  } else {
+    Write-Step "Reusing dependencies already present in .desktop-build (use -Clean to reinstall)"
   }
 
   $builder = Join-Path $BuildDir "node_modules\.bin\electron-builder.cmd"
-  if (-not (Test-Path $builder)) { throw "electron-builder is missing. Run the script without -SkipInstall first." }
+  if (-not (Test-Path $builder)) { throw "electron-builder is missing. Run the script with -Clean to install dependencies." }
 
-  Write-Host "Building portable Windows EXE..."
+  Write-Step "Building portable Windows EXE (this can take a few minutes, keep the window open)"
   & $builder --win portable --x64
   if ($LASTEXITCODE -ne 0) { throw "electron-builder failed." }
 } finally {
@@ -262,11 +384,10 @@ Write-Host ("  " + [math]::Round($exe.Length / 1MB, 1) + " MB")
 Write-Host ""
 Write-Host "Double-click the EXE to run. Portable data is stored next to the EXE in MermaidDesigner-data."
 
-if (-not $SkipInstaller) {
+if (-not $NoSetup) {
   $installerScript = Join-Path $Root "build-installer.ps1"
   if (Test-Path $installerScript) {
-    Write-Host ""
-    Write-Host "Building installer..."
+    Write-Step "Building NSIS installer (releases\MermaidDesigner-Setup-$Version.exe)"
     & $installerScript -Version $Version -PortableExe $exe.FullName -OutputDir (Join-Path $Root "releases")
   } else {
     Write-Warning "build-installer.ps1 was not found; skipping installer generation."

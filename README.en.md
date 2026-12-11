@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="icon/app-icon.png" alt="Mermaid Designer" width="88" height="88" />
+
 # Mermaid Designer · Visual Editor for Mermaid Diagrams
 
 **Draw and edit diagrams, then export standard Mermaid code.**
@@ -85,25 +87,37 @@ You can also double-click `index.html`. Editing, drawing and export do not requi
 The repository includes a self-contained Electron packaging script that does not modify the application source:
 
 ```powershell
-# Full build: portable EXE + installer
+# First run: install dependencies, produce portable EXE + installer
 .\package-windows.bat
 
-# Reuse installed dependencies
-.\package-windows.ps1 -SkipInstall
+# Later runs: reuse the dependencies already in .desktop-build
+.\package-windows.bat
 
 # Build only the portable EXE, without an installer
-.\package-windows.ps1 -SkipInstall -SkipInstaller
+.\package-windows.bat -NoSetup
+
+# Force a clean rebuild after dependency changes or a broken install
+.\package-windows.bat -Clean
 ```
 
 Common options:
 
 | Option | Purpose |
 | --- | --- |
-| `-SkipInstall` | Skip npm dependency installation and reuse `.desktop-build` |
-| `-SkipInstaller` | Skip installer generation and build only the portable EXE |
+| `-Clean` | Delete `.desktop-build` / `.desktop-dist` and reinstall dependencies (reused by default) |
+| `-NoSetup` | Skip installer generation and build only the portable EXE (old name `-SkipInstaller`) |
+| `-ElectronMirror <url>` | Mirror for the Electron binary, default `https://npmmirror.com/mirrors/electron/`; pass `""` to use GitHub |
 | `-Version 1.2.0` | Set the build version |
 | `-Registry <url>` | Override the npm registry |
-| `-PrepareOnly` | Generate the Electron wrapper only; do not install or build |
+| `-WrapperOnly` | Generate the Electron wrapper only; do not install or build (old name `-PrepareOnly`) |
+
+Rebuild the installer only (reuses the existing portable EXE, no repackaging and no dependency install):
+
+```powershell
+.\build-installer.bat
+```
+
+This requires `.desktop-dist\MermaidDesigner-portable.exe` to exist; otherwise the script asks you to run `package-windows.bat` first. The installer embeds that exact EXE, so rerun it after the portable build changes.
 
 Outputs:
 
@@ -114,13 +128,13 @@ The installer lets the user choose an install location, creates a `mermaid-digra
 
 The desktop wrapper enables file open/save, directory write, clipboard and download permissions at the packaging layer. Downloads are saved automatically to the system Downloads folder. `.desktop-build`, `.desktop-dist` and `releases` are build artifacts and are ignored by Git.
 
-The installer can also be generated separately:
+`build-installer.bat` also accepts `-Version`, `-PortableExe` and `-OutputDir`, for a different source or output location:
 
 ```powershell
-.\build-installer.ps1 -Version 1.0.0 -PortableExe .desktop-dist\MermaidDesigner-portable.exe
+.\build-installer.bat 1.1.0 -PortableExe D:\build\MermaidDesigner-portable.exe
 ```
 
-Build requirements: Windows, Node.js 18+ and npm. The first build downloads Electron dependencies. Outputs are unsigned, so Windows SmartScreen may warn about an unknown publisher.
+Build requirements: Windows, Node.js 18+ and npm. The first build downloads dependencies; the Electron binary is fetched from `https://npmmirror.com/mirrors/electron/` by default, and `-ElectronMirror ""` switches back to GitHub. Outputs are unsigned, so Windows SmartScreen may warn about an unknown publisher.
 
 ## Export layout
 
@@ -199,15 +213,20 @@ mermaid-digram-designer/
 ├── index.html            # app shell, top bar, toolbar and canvas container
 ├── css/
 │   └── app.css           # styles, theme variables and responsive rules
-└── js/
-    ├── app.js            # menus, tabs, zoom, selection, import/export
-    ├── render.js         # SVG rendering layer
-    ├── chart-*.js        # per-type model, default content, rendering and serialization
-    ├── mermaid.js        # Mermaid parser and generator
-    ├── project.js        # project model, .mdd I/O, folder writes and drafts
-    ├── i18n.js           # i18n runtime
-    ├── locales/          # en / es / de / ja / el / ru dictionaries (Chinese source strings live in code)
-    └── util.js           # DOM/SVG helpers, geometry, downloads and theme helpers
+├── icon/                 # app icon: app-icon.png (page and README), app-icon.ico (exe and installer icon)
+├── js/
+│   ├── app.js            # menus, tabs, zoom, selection, import/export
+│   ├── render.js         # SVG rendering layer
+│   ├── chart-*.js        # per-type model, default content, rendering and serialization
+│   ├── mermaid.js        # Mermaid parser and generator
+│   ├── project.js        # project model, .mdd I/O, folder writes and drafts
+│   ├── i18n.js           # i18n runtime
+│   ├── locales/          # en / es / de / ja / el / ru dictionaries (Chinese source strings live in code)
+│   └── util.js           # DOM/SVG helpers, geometry, downloads and theme helpers
+├── package-windows.bat   # packaging entry point: portable EXE + installer
+├── package-windows.ps1   # packaging implementation: Electron wrapper, dependencies, electron-builder
+├── build-installer.bat   # rebuild the installer only, reusing the portable EXE
+└── build-installer.ps1   # NSIS installer implementation
 ```
 
 The project deliberately uses no framework and no bundler. Diagram types are registered in `TYPES` in `js/project.js` and in the type order in `js/app.js`; a new type must implement the same interface as the existing `chart-*.js` files.

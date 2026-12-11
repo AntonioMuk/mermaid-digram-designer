@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="icon/app-icon.png" alt="Mermaid Designer" width="88" height="88" />
+
 # Mermaid Designer · Mermaid 图表设计器
 
 **拖拽编辑图形，导出标准 Mermaid 代码。**
@@ -85,25 +87,37 @@ npx serve .
 仓库提供自包含的 Electron 打包脚本，不会修改应用源码：
 
 ```powershell
-# 完整打包：便携 EXE + 安装包
+# 首次：安装依赖，产出便携 EXE + 安装包
 .\package-windows.bat
 
-# 复用已安装依赖，重新打包
-.\package-windows.ps1 -SkipInstall
+# 之后每次：直接复用 .desktop-build 里的依赖，不再重装
+.\package-windows.bat
 
 # 只打便携 EXE，不生成安装包
-.\package-windows.ps1 -SkipInstall -SkipInstaller
+.\package-windows.bat -NoSetup
+
+# 依赖损坏或需要升级依赖时，强制清空重装
+.\package-windows.bat -Clean
 ```
 
 常用参数：
 
 | 参数 | 作用 |
 | --- | --- |
-| `-SkipInstall` | 跳过 npm 依赖安装，复用 `.desktop-build` |
-| `-SkipInstaller` | 只构建便携 EXE，不生成安装包 |
+| `-Clean` | 删除 `.desktop-build` / `.desktop-dist` 并重新安装依赖（默认复用，不重装） |
+| `-NoSetup` | 只构建便携 EXE，不生成安装包（旧名 `-SkipInstaller`） |
+| `-ElectronMirror <url>` | Electron 二进制下载镜像，默认 `https://npmmirror.com/mirrors/electron/`；传空字符串则使用 GitHub |
 | `-Version 1.2.0` | 指定版本号 |
 | `-Registry <url>` | 指定 npm registry |
-| `-PrepareOnly` | 只生成 Electron 外壳，不安装依赖、不构建 |
+| `-WrapperOnly` | 只生成 Electron 外壳，不安装依赖、不构建（旧名 `-PrepareOnly`） |
+
+只重新打安装包（复用已有的便携 EXE，不重新打包、不装依赖）：
+
+```powershell
+.\build-installer.bat
+```
+
+需要 `.desktop-dist\MermaidDesigner-portable.exe` 已存在，否则会提示先运行 `package-windows.bat`。安装包内含 `.desktop-dist` 的那份 exe，所以便携版更新后需要重新执行这一步。
 
 产物：
 
@@ -114,13 +128,13 @@ npx serve .
 
 桌面外壳在打包层放开文件打开/保存、目录写入、剪贴板和下载权限；下载文件自动保存到系统下载目录。`.desktop-build`、`.desktop-dist` 和 `releases` 都是构建产物，已加入 `.gitignore`。
 
-安装包也可以单独生成：
+`build-installer.bat` 也接受 `-Version`、`-PortableExe`、`-OutputDir` 参数，需要指定别的源或输出位置时这样用：
 
 ```powershell
-.\build-installer.ps1 -Version 1.0.0 -PortableExe .desktop-dist\MermaidDesigner-portable.exe
+.\build-installer.bat 1.1.0 -PortableExe D:\build\MermaidDesigner-portable.exe
 ```
 
-构建要求：Windows、Node.js 18+、npm。首次构建需联网下载 Electron 依赖。产物未签名，Windows SmartScreen 可能提示未知发布者。
+构建要求：Windows、Node.js 18+、npm。首次构建需联网下载依赖；Electron 二进制默认走 `https://npmmirror.com/mirrors/electron/`，可用 `-ElectronMirror ""` 改回 GitHub。产物未签名，Windows SmartScreen 可能提示未知发布者。
 
 ## 导出结构
 
@@ -199,15 +213,20 @@ mermaid-digram-designer/
 ├── index.html            # 应用外壳、标题栏、工具栏与画布容器
 ├── css/
 │   └── app.css           # 样式、主题变量与响应式规则
-└── js/
-    ├── app.js            # 应用主逻辑：菜单、页签、缩放、选择、导入导出
-    ├── render.js         # SVG 渲染层
-    ├── chart-*.js        # 五类图表各自的模型、默认内容、渲染与序列化
-    ├── mermaid.js        # Mermaid 代码的解析与生成
-    ├── project.js        # 工程模型、.mdd 读写、目录写入与草稿
-    ├── i18n.js           # 多语言运行时
-    ├── locales/          # en / es / de / ja / el / ru 词典（中文为源文案）
-    └── util.js           # DOM/SVG 工具、几何计算、下载与主题辅助
+├── icon/                 # 应用图标：app-icon.png（页面与 README 引用）、app-icon.ico（exe 与安装包图标）
+├── js/
+│   ├── app.js            # 应用主逻辑：菜单、页签、缩放、选择、导入导出
+│   ├── render.js         # SVG 渲染层
+│   ├── chart-*.js        # 五类图表各自的模型、默认内容、渲染与序列化
+│   ├── mermaid.js        # Mermaid 代码的解析与生成
+│   ├── project.js        # 工程模型、.mdd 读写、目录写入与草稿
+│   ├── i18n.js           # 多语言运行时
+│   ├── locales/          # en / es / de / ja / el / ru 词典（中文为源文案）
+│   └── util.js           # DOM/SVG 工具、几何计算、下载与主题辅助
+├── package-windows.bat   # 打包入口：便携 EXE + 安装包
+├── package-windows.ps1   # 打包实现：生成 Electron 外壳、安装依赖、调用 electron-builder
+├── build-installer.bat   # 只重新生成安装包（复用已构建的便携 EXE）
+└── build-installer.ps1   # NSIS 安装包实现
 ```
 
 项目保持无框架、无打包器。图表类型通过 `js/project.js` 的 `TYPES` 与 `js/app.js` 中的类型顺序注册；新增类型需要实现与现有 `chart-*.js` 相同的接口。

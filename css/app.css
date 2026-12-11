@@ -86,13 +86,9 @@ button { font-family: inherit; }
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: linear-gradient(145deg, #3f7bf5, #2456cc);
-  color: #fff;
-  font-weight: 700;
-  font-size: 17px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  object-fit: contain;
+  flex: 0 0 auto;
+  display: block;
   box-shadow: 0 3px 9px rgba(47, 111, 237, 0.32);
 }
 

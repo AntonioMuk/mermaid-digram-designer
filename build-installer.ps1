@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 try {
   $nsi = @'
 Unicode true
-!include "MUI2.nsh"
+__SETUP_ICON__!include "MUI2.nsh"
 
 Name "Mermaid Designer"
 OutFile "__OUTFILE__"
@@ -109,7 +109,18 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 '@
 
-  $nsi = $nsi.Replace("__OUTFILE__", $outFile).Replace("__PORTABLE_EXE__", $PortableExe)
+  $setupIcon = Join-Path $Root "icon\app-icon.ico"
+  if (Test-Path $setupIcon) {
+    # MUI2.nsh replaces the plain "Icon" directive with its own MUI_ICON, so the icon
+    # must be injected through MUI_ICON / MUI_UNICON before MUI2.nsh is included.
+    $iconDirective = '!define MUI_ICON "' + $setupIcon + '"' + "`r`n" +
+                     '!define MUI_UNICON "' + $setupIcon + '"' + "`r`n"
+  } else {
+    $iconDirective = ""
+    Write-Warning ("Setup icon not found: " + $setupIcon + ". The installer will use the default NSIS icon.")
+  }
+
+  $nsi = $nsi.Replace("__OUTFILE__", $outFile).Replace("__PORTABLE_EXE__", $PortableExe).Replace("__SETUP_ICON__", $iconDirective)
   $nsiPath = Join-Path $workDir "installer.nsi"
   $utf8Bom = New-Object System.Text.UTF8Encoding($true)
   [System.IO.File]::WriteAllText($nsiPath, $nsi, $utf8Bom)

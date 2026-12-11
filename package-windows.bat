@@ -23,10 +23,5 @@ if errorlevel 1 (
 echo.
 echo Portable EXE:
 echo   %~dp0.desktop-dist\MermaidDesigner-portable.exe
-if exist "%~dp0releases\MermaidDesigner-Setup-*.exe" (
-  echo.
-  echo Installer:
-  for %%F in ("%~dp0releases\MermaidDesigner-Setup-*.exe") do echo   %%F
-)
 if defined INTERACTIVE pause
 exit /b 0
