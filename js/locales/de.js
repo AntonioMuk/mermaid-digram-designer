@@ -182,14 +182,14 @@ window.I18nData.de = {
   '右键创建参与者、用例和系统边界，拖动圆点建立关联。':
     'Rechtsklick erstellt Akteure, Anwendungsfälle und Grenzen; Ziehen der Punkte verbindet.',
   '生命线 / 消息': 'Lebenslinien / Nachrichten',
-  '从一条生命线拖到另一条创建消息，拖回自身创建自调用，在空白处框选创建分组；分组支持 loop / alt / par 类型与分割线。':
-    'Zwischen Lebenslinien ziehen erzeugt Nachrichten, zurück auf sich selbst Selbstaufrufe, auf freier Fläche einen Block. Blöcke unterstützen loop / alt / par und Trennlinien.',
+  '从一条生命线拖到另一条创建消息，拖回自身创建自调用；右键空白处可在该时间位置创建分组，下方内容会自动后移。分组支持 loop / alt / par 类型与分割线。':
+    'Zwischen Lebenslinien ziehen erzeugt Nachrichten, zurück auf sich selbst Selbstaufrufe; Rechtsklick auf freie Fläche fügt an dieser Zeitposition eine Gruppe ein und verschiebt späteren Inhalt nach unten. Gruppen unterstützen loop / alt / par und Trennlinien.',
   '实体 / 过程 / 存储': 'Entität / Prozess / Speicher',
   '右键创建外部实体、处理过程和存储，拖动圆点建立数据流。':
     'Rechtsklick erstellt externe Entitäten, Prozesse und Speicher; Ziehen der Punkte erzeugt Datenflüsse.',
   '层 / 模块': 'Schichten / Module',
-  '右键创建层或模块，拖动圆点建立调用或数据流。':
-    'Rechtsklick erstellt Schichten oder Module; Ziehen der Punkte erzeugt Aufrufe oder Datenflüsse.',
+  '右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。':
+    'Rechtsklick erstellt Ebenen; Module werden innerhalb einer Ebene hinzugefügt; Ziehen der Punkte erzeugt Aufrufe oder Datenflüsse.',
   '通用操作': 'Allgemein',
   '双击图形或连线编辑文字；Delete 键删除选中项': 'Doppelklick auf Formen oder Verbindungen bearbeitet Text; Entf löscht die Auswahl',
   '滚轮缩放；按住空格或鼠标中键平移画布；Ctrl+Z 撤销，Ctrl+Y 重做':
@@ -220,6 +220,19 @@ window.I18nData.de = {
   '包含': 'Include',
   '扩展': 'Extend',
   '泛化': 'Vererbung',
+  '重命名分组': 'Gruppe umbenennen',
+  '置于顶层': 'In den Vordergrund',
+  '置于底层': 'In den Hintergrund',
+  '添加备注': 'Notiz hinzufügen',
+  '阶段色 %s': 'Phasenfarbe %s',
+  '添加阶段框': 'Phasenrahmen hinzufügen',
+  '创建 %s 分组': '%s-Gruppe erstellen',
+  '备注': 'Notiz',
+  '阶段框': 'Phasenrahmen',
+  '自动编号': 'Automatische Nummerierung',
+  '可选': 'Optional',
+  '创建分组': 'Gruppe erstellen',
+  '已创建分组': 'Gruppe erstellt',
   '新建参与者': 'Neuer Akteur',
   '新建用例': 'Neuer Anwendungsfall',
   '新建系统边界': 'Neue Systemgrenze',
@@ -231,7 +244,14 @@ window.I18nData.de = {
   '调用': 'Aufruf',
   '数据流': 'Datenfluss',
   '层': 'Schicht',
+  '参与者不能放入系统边界': 'Akteure dürfen nicht innerhalb einer Systemgrenze platziert werden',
+  '用例必须放在系统边界内，已撤回': 'Anwendungsfälle müssen in einer Systemgrenze bleiben; Bewegung zurückgesetzt',
+  '用例必须放在系统边界内': 'Anwendungsfälle müssen innerhalb einer Systemgrenze liegen',
+  '模块必须放在层中': 'Module müssen in einer Ebene liegen',
+  '模块必须放在层中，已放回原层': 'Module müssen in einer Ebene liegen; zurück in die ursprüngliche Ebene verschoben',
   '模块': 'Modul',
+  '新建子层': 'Unterebene',
+  '新建子边界': 'Untergrenze',
   '新建层': 'Neue Schicht',
   '新建模块': 'Neues Modul',
   '在本层添加模块': 'Modul hier hinzufügen',

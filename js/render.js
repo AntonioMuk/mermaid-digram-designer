@@ -366,6 +366,11 @@
         fill: 'none', stroke: style.stroke, 'stroke-width': 3.2
       }));
     } else if (shape === 'actor') {
+      g.appendChild(U.svg('rect', {
+        x: x, y: y, width: w, height: h,
+        fill: 'rgba(0,0,0,0)',
+        'pointer-events': 'all'
+      }));
       var top = y + 8;
       var figStroke = style.stroke;
       g.appendChild(U.svg('circle', {
@@ -588,10 +593,24 @@
     var edges = st.edges || [];
     var i;
 
-    for (i = 0; i < nodes.length; i++) {
-      if (shapeOf(chart, nodes[i]) === 'boundary' || shapeOf(chart, nodes[i]) === 'layer') {
-        drawNode(chart, st, nodes[i], sel, layers.groups, opts);
+    var containers = nodes.filter(function (n) {
+      var sh = shapeOf(chart, n);
+      return sh === 'boundary' || sh === 'layer';
+    });
+    var depthOf = function (n) {
+      var d = 0, cur = n, guard = 0;
+      while (cur && cur.containerId && guard++ < 50) {
+        var parent = null;
+        for (var k = 0; k < nodes.length; k++) { if (nodes[k].id === cur.containerId) { parent = nodes[k]; break; } }
+        if (!parent) break;
+        d++;
+        cur = parent;
       }
+      return d;
+    };
+    containers.sort(function (a, b) { return depthOf(a) - depthOf(b); });
+    for (i = 0; i < containers.length; i++) {
+      drawNode(chart, st, containers[i], sel, layers.groups, opts);
     }
 
     for (i = 0; i < edges.length; i++) {
@@ -603,6 +622,21 @@
         drawNode(chart, st, nodes[i], sel, layers.nodes, opts);
       }
     }
+
+    // 容器标题拖拽带：始终置于子元素之上，避免容器被内容覆盖后拖不动
+    containers.forEach(function (c) {
+      var hh = Math.min(26, Math.max(14, c.h * 0.2));
+      layers.overlay.appendChild(U.svg('rect', {
+        x: c.x - c.w / 2 + 14,
+        y: c.y - c.h / 2,
+        width: Math.max(10, c.w - 28),
+        height: hh,
+        fill: 'rgba(0,0,0,0)',
+        'data-hit': 'node',
+        'data-id': c.id,
+        class: 'container-drag-strip'
+      }));
+    });
 
     var selNode = null;
     var selEdge = null;

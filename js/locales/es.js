@@ -182,14 +182,14 @@ window.I18nData.es = {
   '右键创建参与者、用例和系统边界，拖动圆点建立关联。':
     'Clic derecho para crear actores, casos de uso y límites; arrastra los puntos para asociar.',
   '生命线 / 消息': 'Líneas de vida / Mensajes',
-  '从一条生命线拖到另一条创建消息，拖回自身创建自调用，在空白处框选创建分组；分组支持 loop / alt / par 类型与分割线。':
-    'Arrastra entre líneas de vida para crear mensajes, hacia la misma para autollamadas, o sobre el fondo para crear un grupo. Los grupos admiten loop / alt / par y divisores.',
+  '从一条生命线拖到另一条创建消息，拖回自身创建自调用；右键空白处可在该时间位置创建分组，下方内容会自动后移。分组支持 loop / alt / par 类型与分割线。':
+    'Arrastra entre líneas de vida para crear mensajes, vuelve a la misma para autollamadas; haz clic derecho en el espacio vacío para insertar un grupo en ese momento y desplazar el contenido posterior. Los grupos admiten loop / alt / par y divisores.',
   '实体 / 过程 / 存储': 'Entidad / Proceso / Almacén',
   '右键创建外部实体、处理过程和存储，拖动圆点建立数据流。':
     'Clic derecho para crear entidades externas, procesos y almacenes; arrastra los puntos para añadir flujos.',
   '层 / 模块': 'Capas / Módulos',
-  '右键创建层或模块，拖动圆点建立调用或数据流。':
-    'Clic derecho para crear capas o módulos; arrastra los puntos para añadir llamadas o flujos.',
+  '右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。':
+    'Clic derecho para crear capas; añade módulos desde dentro de una capa y arrastra los puntos para crear llamadas o flujos.',
   '通用操作': 'General',
   '双击图形或连线编辑文字；Delete 键删除选中项': 'Doble clic en formas o conectores para editar; Supr elimina la selección',
   '滚轮缩放；按住空格或鼠标中键平移画布；Ctrl+Z 撤销，Ctrl+Y 重做':
@@ -220,6 +220,19 @@ window.I18nData.es = {
   '包含': 'Inclusión',
   '扩展': 'Extensión',
   '泛化': 'Generalización',
+  '重命名分组': 'Renombrar grupo',
+  '置于顶层': 'Traer al frente',
+  '置于底层': 'Enviar al fondo',
+  '添加备注': 'Añadir nota',
+  '阶段色 %s': 'Color de fase %s',
+  '添加阶段框': 'Añadir marco de fase',
+  '创建 %s 分组': 'Crear grupo %s',
+  '备注': 'Nota',
+  '阶段框': 'Marco de fase',
+  '自动编号': 'Numeración automática',
+  '可选': 'Opcional',
+  '创建分组': 'Crear grupo',
+  '已创建分组': 'Grupo creado',
   '新建参与者': 'Nuevo actor',
   '新建用例': 'Nuevo caso de uso',
   '新建系统边界': 'Nuevo límite',
@@ -231,7 +244,14 @@ window.I18nData.es = {
   '调用': 'Llamada',
   '数据流': 'Flujo de datos',
   '层': 'Capa',
+  '参与者不能放入系统边界': 'Los actores no pueden colocarse dentro de un límite del sistema',
+  '用例必须放在系统边界内，已撤回': 'Los casos de uso deben permanecer dentro de un límite; movimiento revertido',
+  '用例必须放在系统边界内': 'Los casos de uso deben estar dentro de un límite del sistema',
+  '模块必须放在层中': 'Los módulos deben estar en una capa',
+  '模块必须放在层中，已放回原层': 'Los módulos deben estar en una capa; se devolvió a la capa original',
   '模块': 'Módulo',
+  '新建子层': 'Nueva capa secundaria',
+  '新建子边界': 'Nuevo límite secundario',
   '新建层': 'Nueva capa',
   '新建模块': 'Nuevo módulo',
   '在本层添加模块': 'Añadir módulo aquí',

@@ -61,6 +61,7 @@
   var savingHideTimer = null;
   var dragPageId = null;
   var sel = null;
+  var multiSel = [];
   var histories = {};        // 以页 id 为键，每页独立撤销/重做
   var editing = null;
   var drag = null;
@@ -97,6 +98,8 @@
     refs.themeLabel = $('theme-label');
     refs.activationToggle = $('activation-toggle');
     refs.chkActivation = $('chk-activation');
+    refs.autonumberToggle = $('autonumber-toggle');
+    refs.chkAutonumber = $('chk-autonumber');
     refs.btnZoomReset = $('btn-zoom-reset');
     refs.zoomLabel = $('zoom-label');
     refs.toolbar = $('toolbar');
@@ -154,7 +157,9 @@
   // 替换整页状态（撤销/重做、导入、清空）时必须同步回工程里的页对象
   function replaceState(next) {
     state = next;
+    multiSel = [];
     if (!state.view) state.view = { x: 0, y: 0, k: 1 };
+    ensureOwnership();
     var page = currentPage();
     if (page) page.state = state;
   }
@@ -282,8 +287,10 @@
 
   function activatePage(page) {
     currentPageId = page.id;
+    multiSel = [];
     state = page.state;
     if (!state.view) state.view = { x: 0, y: 0, k: 1 };
+    ensureOwnership();
     histories[page.id] = histories[page.id] || { undo: [], redo: [] };
     sel = null;
     preview = null;
@@ -990,11 +997,36 @@
     setTimeout(function () { input.focus(); input.select(); }, 30);
   }
 
+  function syncUsecaseCreateButton() {
+    if (!refs.createTools) return;
+    var btn = refs.createTools.querySelector('[data-create="usecase"]');
+    if (!btn) return;
+    var ok = false;
+    if (type === 'usecase' && sel && sel.kind === 'node' && !multiSel.length) {
+      var node = nodeByIdSafe(sel.id);
+      ok = !!(node && node.kind === 'boundary');
+    }
+    btn.disabled = type === 'usecase' ? !ok : false;
+    btn.title = type === 'usecase' && !ok ? '请先选中一个系统边界' : '';
+  }
+
   function buildCreateTools() {
     refs.createTools.innerHTML = '';
     var chart = Charts[type];
+    if (type === 'usecase') {
+      ['actor', 'boundary', 'usecase'].forEach(function (kind) {
+        var cfg = chart.nodeKinds[kind];
+        refs.createTools.appendChild(createButton(kind, I18n.t(cfg.label)));
+      });
+      return;
+    }
     if (type === 'sequence') {
       refs.createTools.appendChild(createButton('participant', I18n.t('参与者')));
+      [['seq-alt', 'alt'], ['seq-loop', '循环'], ['seq-par', '并行'], ['seq-opt', '可选']].forEach(function (pair) {
+        refs.createTools.appendChild(createButton(pair[0], I18n.t(pair[1])));
+      });
+      refs.createTools.appendChild(createButton('seq-note', I18n.t('备注')));
+      refs.createTools.appendChild(createButton('seq-rect', I18n.t('阶段框')));
       return;
     }
     Object.keys(chart.nodeKinds).forEach(function (kind) {
@@ -1013,7 +1045,13 @@
     store: '<ellipse cx="10" cy="5" rx="6.2" ry="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 5v10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2V5M3.8 10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     layer: '<rect x="2.8" y="3.4" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="8.2" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="13" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     module: '<rect x="3.4" y="5.2" width="13.2" height="9.6" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 9h6M7 11.4h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>',
-    participant: '<rect x="6.6" y="2.8" width="6.8" height="3.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4v10.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 2.2"/>'
+    participant: '<rect x="6.6" y="2.8" width="6.8" height="3.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4v10.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 2.2"/>',
+    'seq-alt': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 8h14M6 12h8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    'seq-loop': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13 7.2a3 3 0 1 0 .1 4.8M13 6v3h-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    'seq-par': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 4v12M6 9h2M6 12h2M12 9h2M12 12h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+    'seq-opt': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m7 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    'seq-note': '<path d="M4 3.5h9l3 3v10H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13 3.5v3h3M6.5 9h5M6.5 12h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+    'seq-rect': '<rect x="2.5" y="4" width="15" height="12" rx="0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/>'
   };
 
   function createButton(kind, label) {
@@ -1038,8 +1076,11 @@
     var chart = Charts[type];
     refs.activationToggle.hidden = type !== 'sequence';
     refs.chkActivation.checked = showActivation;
+    if (refs.autonumberToggle) refs.autonumberToggle.hidden = type !== 'sequence';
+    if (refs.chkAutonumber) refs.chkAutonumber.checked = !state || state.autonumber !== false;
     refs.btnLayout.hidden = typeof chart.autoLayout !== 'function';
-    refs.btnDelete.disabled = !sel;
+    refs.btnDelete.disabled = !sel && !multiSel.length;
+    syncUsecaseCreateButton();
     updateHistoryButtons();
     updateZoomLabel();
   }
@@ -1053,6 +1094,7 @@
       return;
     }
     if (sel && !selectionExists(sel)) sel = null;
+    multiSel = multiSel.filter(function (item) { return selectionExists(item); });
     Render.clear(refs.layers);
     var editId = editing && editing.opts ? editing.opts.id : null;
     if (type === 'sequence') {
@@ -1061,9 +1103,13 @@
       Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId });
     }
     if (preview) drawPreview();
+    if (multiSel.length) drawMultiSelection();
+    else if (sel) drawSingleSelection();
+    if (refs.chkAutonumber) refs.chkAutonumber.checked = state.autonumber !== false;
     applyView();
     updateCounts();
-    refs.btnDelete.disabled = !sel;
+    refs.btnDelete.disabled = !sel && !multiSel.length;
+    syncUsecaseCreateButton();
   }
 
   function applyView() {
@@ -1168,6 +1214,8 @@
       if (target.kind === 'message') return (state.messages || []).some(function (m) { return m.id === target.id; });
       if (target.kind === 'group') return (state.groups || []).some(function (g) { return g.id === target.id; });
       if (target.kind === 'divider') return (state.groups || []).some(function (g) { return (g.dividers || []).some(function (d) { return d.id === target.id; }); });
+      if (target.kind === 'note') return (state.notes || []).some(function (n) { return n.id === target.id; });
+      if (target.kind === 'rect') return (state.rects || []).some(function (r) { return r.id === target.id; });
       return false;
     }
     if (target.kind === 'node') return (state.nodes || []).some(function (n) { return n.id === target.id; });
@@ -1176,8 +1224,9 @@
   }
 
   function select(next) {
-    if (sel && next && sel.kind === next.kind && sel.id === next.id) return;
+    if (sel && next && sel.kind === next.kind && sel.id === next.id && !multiSel.length) return;
     sel = next || null;
+    multiSel = [];
     renderAll();
   }
 
@@ -1266,8 +1315,272 @@
     return { x: node.x - node.w / 2, y: node.y - node.h / 2, w: node.w, h: node.h };
   }
 
+  /* ---------------- 容器归属与自动尺寸 ---------------- */
+
+  function isContainerKind(kind) {
+    var kinds = Charts[type].containerKinds;
+    return !!(kinds && kinds[kind]);
+  }
+
+  function nodeByIdSafe(id) {
+    if (!state || !id) return null;
+    for (var i = 0; i < state.nodes.length; i++) {
+      if (state.nodes[i].id === id) return state.nodes[i];
+    }
+    return null;
+  }
+
+  function isNodeDescendant(id, ancestorId) {
+    var guard = 0;
+    var node = nodeByIdSafe(id);
+    while (node && node.containerId && guard++ < 50) {
+      if (node.containerId === ancestorId) return true;
+      node = nodeByIdSafe(node.containerId);
+    }
+    return false;
+  }
+
+  function descendantNodeIds(rootId) {
+    var ids = [];
+    (state.nodes || []).forEach(function (n) {
+      if (n.containerId === rootId) {
+        ids.push(n.id);
+        ids = ids.concat(descendantNodeIds(n.id));
+      }
+    });
+    return ids;
+  }
+
+  function directChildren(id) {
+    return (state.nodes || []).filter(function (n) { return n.containerId === id; });
+  }
+
+  function nodeContainsPoint(node, x, y, extra) {
+    var pad = extra || 0;
+    return x >= node.x - node.w / 2 - pad && x <= node.x + node.w / 2 + pad &&
+      y >= node.y - node.h / 2 - pad && y <= node.y + node.h / 2 + pad;
+  }
+
+  function nodeHeaderHit(node, x, y) {
+    return nodeContainsPoint(node, x, y, 0) && y <= node.y - node.h / 2 + Math.min(46, node.h * 0.34);
+  }
+
+  function containerPadding() {
+    return Charts[type].containerPadding || { l: 36, r: 36, t: 48, b: 26 };
+  }
+
+  function containerMinSize() {
+    return Charts[type].containerMin || { w: 260, h: 150 };
+  }
+
+  // 自动尺寸：auto 模式贴合直接子内容；manual 只保证装得下，绝不自动缩小
+  function fitNodeContainer(node) {
+    if (!node || !isContainerKind(node.kind)) return;
+    var kids = directChildren(node.id);
+    if (node.sizing !== 'manual') {
+      kids = kids.filter(function (kid) {
+        return kid.x >= node.x - node.w / 2 && kid.x <= node.x + node.w / 2 &&
+          kid.y >= node.y - node.h / 2 && kid.y <= node.y + node.h / 2;
+      });
+    }
+    if (!kids.length) return;
+    var pad = containerPadding();
+    var min = containerMinSize();
+    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    kids.forEach(function (kid) {
+      var b = nodeBox(kid);
+      x1 = Math.min(x1, b.x);
+      y1 = Math.min(y1, b.y);
+      x2 = Math.max(x2, b.x + b.w);
+      y2 = Math.max(y2, b.y + b.h);
+    });
+    if (!isFinite(x1)) return;
+    var want = {
+      x1: x1 - pad.l,
+      y1: y1 - pad.t,
+      x2: x2 + pad.r,
+      y2: y2 + pad.b
+    };
+    if (want.x2 - want.x1 < min.w) {
+      var cx = (want.x1 + want.x2) / 2;
+      want.x1 = cx - min.w / 2;
+      want.x2 = cx + min.w / 2;
+    }
+    if (want.y2 - want.y1 < min.h) {
+      var cy = (want.y1 + want.y2) / 2;
+      want.y1 = cy - min.h / 2;
+      want.y2 = cy + min.h / 2;
+    }
+    var cur = {
+      x1: node.x - node.w / 2,
+      y1: node.y - node.h / 2,
+      x2: node.x + node.w / 2,
+      y2: node.y + node.h / 2
+    };
+    if (node.sizing === 'manual') {
+      want.x1 = Math.min(want.x1, cur.x1);
+      want.y1 = Math.min(want.y1, cur.y1);
+      want.x2 = Math.max(want.x2, cur.x2);
+      want.y2 = Math.max(want.y2, cur.y2);
+    }
+    node.x = U.snap((want.x1 + want.x2) / 2, 2);
+    node.y = U.snap((want.y1 + want.y2) / 2, 2);
+    node.w = Math.max(min.w, Math.round(want.x2 - want.x1));
+    node.h = Math.max(min.h, Math.round(want.y2 - want.y1));
+  }
+
+  function fitNodeAncestors(id) {
+    var guard = 0;
+    var parent = nodeByIdSafe(id);
+    while (parent && parent.containerId && guard++ < 50) {
+      var container = nodeByIdSafe(parent.containerId);
+      if (!container) break;
+      fitNodeContainer(container);
+      parent = container;
+    }
+  }
+
+  // 第一优先标题栏，其次面积更小（更深/更具体），最后更靠上的 z 顺序
+  function containerCandidatesAt(x, y, dragged) {
+    if (!Charts[type].containerKinds) return [];
+    var list = [];
+    (state.nodes || []).forEach(function (n, index) {
+      if (!isContainerKind(n.kind)) return;
+      if (n.id === dragged.id || isNodeDescendant(n.id, dragged.id)) return;
+      if (!nodeContainsPoint(n, x, y, 0)) return;
+      list.push({ node: n, index: index, header: nodeHeaderHit(n, x, y) ? 1 : 0, area: n.w * n.h });
+    });
+    list.sort(function (a, b) {
+      if (a.header !== b.header) return b.header - a.header;
+      if (a.area !== b.area) return a.area - b.area;
+      return b.index - a.index;
+    });
+    return list;
+  }
+
+  function pickContainerTarget(x, y, dragged, alt) {
+    var stickyId = dragged.containerId || null;
+    var sticky = stickyId ? nodeByIdSafe(stickyId) : null;
+    // 未按 Alt 且仍在当前父容器内时保持父级，避免重叠区误换归属
+    if (!alt && sticky && nodeContainsPoint(sticky, x, y, 0)) {
+      var cands = containerCandidatesAt(x, y, dragged);
+      var header = null;
+      cands.forEach(function (c) {
+        if (c.header && c.node.id !== sticky.id) header = c.node; 
+      });
+      if (header) return header.id;
+      var nested = cands.filter(function (c) { return isNodeDescendant(c.node.id, sticky.id); });
+      if (nested.length) return nested[0].node.id;
+      return sticky.id;
+    }
+    var list = containerCandidatesAt(x, y, dragged);
+    if (!list.length) return null;
+    if (alt) {
+      // Alt：优先选择最上层的重叠容器，便于指定被压住的目标
+      list.sort(function (a, b) {
+        if (a.header !== b.header) return b.header - a.header;
+        return b.index - a.index;
+      });
+    }
+    return list[0].node.id;
+  }
+
+  var dropHintEl = null;
+  function clearDropHint() {
+    if (dropHintEl && dropHintEl.parentNode) dropHintEl.parentNode.removeChild(dropHintEl);
+    dropHintEl = null;
+  }
+
+  function showDropHintBox(box) {
+    clearDropHint();
+    if (!box) return;
+    dropHintEl = U.svg('rect', {
+      x: box.x - 3,
+      y: box.y - 3,
+      width: box.w + 6,
+      height: box.h + 6,
+      rx: 8,
+      fill: 'none',
+      stroke: U.palette().accent,
+      'stroke-width': 2,
+      'stroke-dasharray': '6 5',
+      'pointer-events': 'none',
+      class: 'container-drop-hint'
+    });
+    refs.viewport.appendChild(dropHintEl);
+  }
+
+  function showDropHint(id) {
+    var node = nodeByIdSafe(id);
+    if (!node) return;
+    showDropHintBox(nodeBox(node));
+  }
+
+  function reparentNode(node, targetId) {
+    var next = targetId || null;
+    if (!node || (node.containerId || null) === next) return false;
+    if (type === 'usecase' && node.kind === 'usecase' && next) {
+      var targetBoundary = nodeByIdSafe(next);
+      if (targetBoundary && targetBoundary.kind === 'boundary') targetBoundary.sizing = 'manual';
+    }
+    if (next && (next === node.id || isNodeDescendant(next, node.id))) return false;
+    var old = node.containerId || null;
+    node.containerId = next;
+    node.sizing = node.sizing || 'auto';
+    if (old) fitNodeContainer(nodeByIdSafe(old));
+    if (next) {
+      fitNodeContainer(nodeByIdSafe(next));
+      fitNodeAncestors(next);
+    }
+    if (old) fitNodeAncestors(old);
+    return true;
+  }
+
+  // 旧数据一次性按“先到先得”推断容器归属；之后只允许显式拖动/创建改归属
+  function ensureOwnership() {
+    if (!state || state.ownerReady) return;
+    var chart = Charts[type];
+    if (type === 'sequence') {
+      var groups = state.groups || [];
+      groups.forEach(function (g) {
+        if (g.parentId === undefined) {
+          g.parentId = null;
+          var best = null;
+          for (var i = 0; i < groups.length; i++) {
+            var other = groups[i];
+            if (other.id === g.id || other === g || i > groups.indexOf(g)) continue;
+            if (g.x1 >= other.x1 - 1 && g.x2 <= other.x2 + 1 && g.y1 >= other.y1 - 1 && g.y2 <= other.y2 + 1) {
+              if (!best || (other.x2 - other.x1) * (other.y2 - other.y1) < (best.x2 - best.x1) * (best.y2 - best.y1)) best = other;
+            }
+          }
+          if (best) g.parentId = best.id;
+        }
+        if (!Array.isArray(g.msgIds)) g.msgIds = [];
+      });
+    } else if (chart.containerKinds) {
+      var containers = state.nodes.filter(function (n) { return isContainerKind(n.kind); });
+      state.nodes.forEach(function (n) {
+        if (n.containerId !== undefined) return;
+        n.containerId = null;
+        for (var i = 0; i < state.nodes.length; i++) {
+          var c = state.nodes[i];
+          if (c.id === n.id || !isContainerKind(c.kind)) continue;
+          if (state.nodes.indexOf(c) > state.nodes.indexOf(n)) break;
+          var inside = n.x - n.w / 2 >= c.x - c.w / 2 - 1 &&
+            n.x + n.w / 2 <= c.x + c.w / 2 + 1 &&
+            n.y - n.h / 2 >= c.y - c.h / 2 - 1 &&
+            n.y + n.h / 2 <= c.y + c.h / 2 + 1;
+          if (inside) { n.containerId = c.id; break; }
+        }
+      });
+    }
+    state.ownerReady = true;
+  }
+
   // 就近寻找空位：容器只避让其他容器（内部可容纳子元素），普通元素只避让普通元素
   function findFreeSpot(x, y, w, h, containerMode) {
+    // 容器不再避让其它容器，允许自由重叠
+    if (containerMode) return { x: x, y: y };
     var gap = 16;
     var nodes = state.nodes || [];
     var isFree = function (nx, ny) {
@@ -1393,7 +1706,24 @@
     var text = opts.text || I18n.defaultLabel(cfg.defaultText || cfg.label, count);
     var w = cfg.w;
     var h = cfg.h;
-    var spot = findFreeSpot(world ? world.x : worldCenter().x, world ? world.y : worldCenter().y, w, h, isContainerShape(cfg.shape));
+    var wantX = world ? world.x : worldCenter().x;
+    var wantY = world ? world.y : worldCenter().y;
+    var spot = findFreeSpot(wantX, wantY, w, h, isContainerShape(cfg.shape));
+    if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) spot = { x: wantX, y: wantY };
+    var containerId = null;
+    if (chart.containerKinds) {
+      if (opts.containerId !== undefined) containerId = opts.containerId || null;
+      else containerId = pickContainerTarget(spot.x, spot.y, { id: '__new__', kind: kind, containerId: null, x: spot.x, y: spot.y, w: w, h: h }, false);
+    }
+    if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) {
+      var targetContainer = containerId ? nodeByIdSafe(containerId) : null;
+      var requireKind = chart.usecaseRequiresBoundary && kind === 'usecase' ? 'boundary' : 'layer';
+      if (!targetContainer || targetContainer.kind !== requireKind) {
+        toast(requireKind === 'boundary' ? '用例必须放在系统边界内' : '模块必须放在层中');
+        return;
+      }
+      if (type === 'usecase' && kind === 'usecase' && targetContainer.kind === 'boundary') targetContainer.sizing = 'manual';
+    }
 
     pushUndo();
     var node = {
@@ -1406,7 +1736,12 @@
       text: text
     };
     Render.fitNode(node, cfg);
+    if (chart.containerKinds) node.containerId = containerId;
     state.nodes.push(node);
+    if (node.containerId) {
+      fitNodeContainer(nodeByIdSafe(node.containerId));
+      fitNodeAncestors(node.containerId);
+    }
 
     if (opts.parentId) {
       var parent = state.nodes.find(function (n) { return n.id === opts.parentId; });
@@ -1470,6 +1805,23 @@
     return set;
   }
 
+  function collectNodeTree(rootId) {
+    var set = new Set([rootId]);
+    var changed = true;
+    var guard = 0;
+    while (changed && guard < 100) {
+      guard++;
+      changed = false;
+      state.nodes.forEach(function (n) {
+        if (n.containerId && set.has(n.containerId) && !set.has(n.id)) {
+          set.add(n.id);
+          changed = true;
+        }
+      });
+    }
+    return set;
+  }
+
   function deleteObject(kind, id) {
     if (!state) return;
     if (!selectionExists({ kind: kind, id: id })) return;
@@ -1477,9 +1829,27 @@
     if (type === 'sequence') {
       S.remove(state, kind, id);
     } else if (kind === 'node') {
+      var node = nodeByIdSafe(id);
+      if (type === 'framework' && node && node.kind === 'layer') {
+        var treeIds = collectNodeTree(node.id);
+        state.nodes = state.nodes.filter(function (n) { return !treeIds.has(n.id); });
+        state.edges = state.edges.filter(function (e) { return !treeIds.has(e.from) && !treeIds.has(e.to); });
+        if (node.containerId) { fitNodeContainer(nodeByIdSafe(node.containerId)); fitNodeAncestors(node.containerId); }
+        if (sel && sel.id === id) sel = null;
+        renderAll();
+        saveState();
+        toast('已删除');
+        return;
+      }
+      var promoteTo = node && node.containerId ? node.containerId : null;
+      if (node && isContainerKind(node.kind)) {
+        state.nodes.forEach(function (n) { if (n.containerId === node.id) n.containerId = promoteTo; });
+      }
       var ids = type === 'hierarchy' ? collectDescendants(id) : new Set([id]);
       state.nodes = state.nodes.filter(function (n) { return !ids.has(n.id); });
       state.edges = state.edges.filter(function (e) { return !ids.has(e.from) && !ids.has(e.to); });
+      if (promoteTo) { fitNodeContainer(nodeByIdSafe(promoteTo)); fitNodeAncestors(promoteTo); }
+      if (node && node.containerId) { fitNodeContainer(nodeByIdSafe(node.containerId)); fitNodeAncestors(node.containerId); }
     } else if (kind === 'edge') {
       state.edges = state.edges.filter(function (e) { return e.id !== id; });
     }
@@ -1490,7 +1860,44 @@
   }
 
   function deleteSelection() {
-    if (!sel) return;
+    if (!sel && !multiSel.length) return;
+    if (multiSel.length) {
+      pushUndo();
+      multiSel.forEach(function (item) {
+        if (type === 'sequence') {
+          S.remove(state, item.kind, item.id);
+          return;
+        }
+        if (item.kind === 'edge') {
+          state.edges = state.edges.filter(function (e) { return e.id !== item.id; });
+          return;
+        }
+        if (item.kind !== 'node') return;
+        var node = nodeByIdSafe(item.id);
+        if (!node) return;
+        if (type === 'framework' && node.kind === 'layer') {
+          var treeIds = collectNodeTree(node.id);
+          state.nodes = state.nodes.filter(function (n) { return !treeIds.has(n.id); });
+          state.edges = state.edges.filter(function (e) { return !treeIds.has(e.from) && !treeIds.has(e.to); });
+          if (node.containerId) { fitNodeContainer(nodeByIdSafe(node.containerId)); fitNodeAncestors(node.containerId); }
+          return;
+        }
+        var promoteTo = node.containerId || null;
+        if (isContainerKind(node.kind)) {
+          state.nodes.forEach(function (n) { if (n.containerId === node.id) n.containerId = promoteTo; });
+        }
+        var ids = type === 'hierarchy' ? collectDescendants(node.id) : new Set([node.id]);
+        state.nodes = state.nodes.filter(function (n) { return !ids.has(n.id); });
+        state.edges = state.edges.filter(function (e) { return !ids.has(e.from) && !ids.has(e.to); });
+        if (promoteTo) { fitNodeContainer(nodeByIdSafe(promoteTo)); fitNodeAncestors(promoteTo); }
+      });
+      sel = null;
+      multiSel = [];
+      renderAll();
+      saveState();
+      toast('已删除');
+      return;
+    }
     deleteObject(sel.kind, sel.id);
   }
 
@@ -1498,25 +1905,7 @@
 
   function openQuickEdit(hit, clientX, clientY) {
     if (type === 'sequence' && hit.kind === 'group') {
-      var id = hit.id;
-      var target = (state.groups || []).find(function (g) { return g.id === id; });
-      var current = target ? S.groupType(target) : 'alt';
-      var presets = [['loop', '循环'], ['alt', '分支'], ['par', '并行']];
-      var items = [];
-      presets.forEach(function (pair) {
-        items.push({
-          label: I18n.t('设为 %s（%s）', pair[0], pair[1]),
-          active: current === pair[0],
-          action: function () {
-            mutate(function (st) {
-              var g = (st.groups || []).find(function (x) { return x.id === id; });
-              if (g) g.type = pair[0];
-            });
-            toast(I18n.t('分组类型已设为 %s', pair[0]));
-          }
-        });
-      });
-      setTimeout(function () { showMenu(items, clientX, clientY); }, 0);
+      setTimeout(function () { editObject('block', hit.id); }, 0);
       return;
     }
     setTimeout(function () {
@@ -1527,7 +1916,7 @@
   function editorTextRect(kind, id) {
     var key = kind === 'selfmsg' ? 'message' : kind;
     var selector = null;
-    if (key === 'node' || key === 'edge' || key === 'participant' || key === 'message') {
+    if (key === 'node' || key === 'edge' || key === 'participant' || key === 'message' || key === 'note') {
       selector = '[data-hit="' + key + '"][data-id="' + id + '"]';
     } else if (key === 'block' || key === 'divider') {
       selector = '[data-hit="block"][data-id="' + id + '"]';
@@ -1729,21 +2118,155 @@
     });
   }
 
+  function selectionFromHit(hit) {
+    if (!hit) return null;
+    if (hit.kind === 'lifeline' || hit.kind === 'participant') return { kind: 'participant', id: hit.id };
+    if (hit.kind === 'message' || hit.kind === 'selfmsg') return { kind: 'message', id: hit.id };
+    if (hit.kind === 'group') return { kind: 'group', id: hit.id };
+    if (hit.kind === 'block') return { kind: 'group', id: hit.side || hit.id };
+    if (hit.kind === 'divider') return { kind: 'divider', id: hit.id, groupId: hit.side };
+    if (hit.kind === 'note') return { kind: 'note', id: hit.id };
+    if (hit.kind === 'rect-bg') return { kind: 'rect', id: hit.id };
+    if (hit.kind === 'node' || hit.kind === 'edge') return { kind: hit.kind, id: hit.id };
+    return null;
+  }
+
+  function toggleMultiSelection(item) {
+    if (!item) return;
+    if (!multiSel.length && sel) multiSel = [sel];
+    var index = -1;
+    for (var i = 0; i < multiSel.length; i++) {
+      if (multiSel[i].kind === item.kind && multiSel[i].id === item.id) { index = i; break; }
+    }
+    if (index >= 0) multiSel.splice(index, 1);
+    else multiSel.push(item);
+    sel = null;
+    renderAll();
+  }
+
+  function beginMarquee(e, startWorld, additive) {
+    var start = startWorld;
+    var moved = false;
+    startDrag({
+      onMove: function (w) {
+        if (!moved && Math.hypot(w.x - start.x, w.y - start.y) < 4) return;
+        moved = true;
+        preview = {
+          type: 'rect',
+          x: Math.min(start.x, w.x), y: Math.min(start.y, w.y),
+          w: Math.abs(w.x - start.x), h: Math.abs(w.y - start.y)
+        };
+        renderAll();
+      },
+      onUp: function (w) {
+        preview = null;
+        if (!moved) { renderAll(); return; }
+        selectItemsInRect({
+          x1: Math.min(start.x, w.x), y1: Math.min(start.y, w.y),
+          x2: Math.max(start.x, w.x), y2: Math.max(start.y, w.y)
+        }, additive);
+        renderAll();
+      }
+    });
+  }
+
+  function selectItemsInRect(rect, additive) {
+    var kinds = ['node', 'edge', 'participant', 'message', 'selfmsg', 'group', 'note', 'rect-bg'];
+    var found = [];
+    var seen = {};
+    kinds.forEach(function (rawKind) {
+      Array.prototype.forEach.call(refs.svg.querySelectorAll('[data-hit="' + rawKind + '"]'), function (el) {
+        var id = el.getAttribute('data-id');
+        if (!id) return;
+        var kind = rawKind === 'selfmsg' ? 'message' : rawKind === 'rect-bg' ? 'rect' : rawKind;
+        var key = kind + ':' + id;
+        if (seen[key]) return;
+        var b;
+        try { b = el.getBBox(); } catch (err) { return; }
+        if (b.x + b.width < rect.x1 || b.x > rect.x2 || b.y + b.height < rect.y1 || b.y > rect.y2) return;
+        seen[key] = true;
+        found.push({ kind: kind, id: id });
+      });
+    });
+    if (additive) {
+      if (!multiSel.length && sel) multiSel = [sel];
+      var merged = {};
+      multiSel.forEach(function (item) { merged[item.kind + ':' + item.id] = item; });
+      found.forEach(function (item) { merged[item.kind + ':' + item.id] = item; });
+      multiSel = Object.keys(merged).map(function (k) { return merged[k]; });
+    } else {
+      multiSel = found;
+    }
+    sel = null;
+    renderAll();
+  }
+
+  function drawSelectionOutline(item) {
+    var pal = U.palette();
+    var hit = item.kind === 'rect' ? 'rect-bg' : item.kind;
+    var el = refs.svg.querySelector('[data-hit="' + hit + '"][data-id="' + item.id + '"]');
+    if (!el) return;
+    var b;
+    try { b = el.getBBox(); } catch (err) { return; }
+    if (!b.width && !b.height) return;
+    var fillable = item.kind === 'node' || item.kind === 'group' || item.kind === 'participant' || item.kind === 'note' || item.kind === 'rect';
+    refs.layers.overlay.appendChild(U.svg('rect', {
+      x: b.x - 5, y: b.y - 5,
+      width: b.width + 10, height: b.height + 10,
+      rx: 5, fill: 'none', stroke: pal.accent,
+      'stroke-width': 7, opacity: 0.16,
+      'pointer-events': 'none'
+    }));
+    refs.layers.overlay.appendChild(U.svg('rect', {
+      x: b.x - 2, y: b.y - 2,
+      width: b.width + 4, height: b.height + 4,
+      rx: 4,
+      fill: fillable ? pal.accent : 'none',
+      'fill-opacity': 0.06,
+      stroke: pal.accent,
+      'stroke-width': 2.4,
+      'stroke-dasharray': 'none',
+      'pointer-events': 'none'
+    }));
+  }
+
+  function drawMultiSelection() {
+    if (!multiSel.length) return;
+    var seen = {};
+    multiSel.forEach(function (item) {
+      var key = item.kind + ':' + item.id;
+      if (seen[key]) return;
+      seen[key] = true;
+      drawSelectionOutline(item);
+    });
+  }
+
+  function drawSingleSelection() {
+    if (!sel) return;
+    drawSelectionOutline(sel);
+  }
+
   function beginNodeDrag(e, node) {
+    var chart = Charts[type];
+    var hasContainers = !!chart.containerKinds;
     var ids = new Set([node.id]);
-    if (type === 'hierarchy') ids = collectDescendants(node.id);
-    else if (typeof Charts[type].dragGroup === 'function') {
-      var groupIds = Charts[type].dragGroup(state, node);
+    if (hasContainers) {
+      descendantNodeIds(node.id).forEach(function (id) { ids.add(id); });
+    } else if (type === 'hierarchy') ids = collectDescendants(node.id);
+    else if (typeof chart.dragGroup === 'function') {
+      var groupIds = chart.dragGroup(state, node);
       if (groupIds && groupIds.length) ids = new Set(groupIds);
     }
     var start = toWorld(e);
+    var keepSize = isContainerNode(node) ? { w: node.w, h: node.h } : null;
     var originals = {};
     ids.forEach(function (id) {
       var item = Render.nodeById(state, id);
       if (item) originals[id] = { x: item.x, y: item.y };
     });
     var moved = false;
-    var container = isContainerNode(node);
+    var startParent = node.containerId || null;
+    var dropTarget = startParent;
 
     startDrag({
       onMove: function (w, ev) {
@@ -1757,14 +2280,6 @@
         var step = ev.altKey ? 1 : 4;
         var sdx = Math.round(dx / step) * step;
         var sdy = Math.round(dy / step) * step;
-        if (container) {
-          var origin = originals[node.id];
-          if (origin) {
-            var limited = clampContainerDrag(node, origin, sdx, sdy);
-            sdx = limited.dx;
-            sdy = limited.dy;
-          }
-        }
         ids.forEach(function (id) {
           var item = Render.nodeById(state, id);
           var origin = originals[id];
@@ -1773,9 +2288,53 @@
           item.y = origin.y + sdy;
         });
         renderAll();
+        if (hasContainers) {
+          if (isContainerNode(node)) {
+            dropTarget = pickContainerTarget(w.x, w.y, node, ev.altKey);
+          } else {
+            var headerCands = containerCandidatesAt(w.x, w.y, node).filter(function (c) { return c.header && c.node.id !== (node.containerId || null); });
+            dropTarget = headerCands.length ? headerCands[0].node.id : pickContainerTarget(node.x, node.y, node, ev.altKey);
+          }
+          showDropHint(dropTarget && dropTarget !== (node.containerId || null) ? dropTarget : null);
+        }
       },
       onUp: function () {
+        clearDropHint();
         if (moved) {
+          if (hasContainers) {
+            if (type === 'usecase' && node.kind === 'usecase' && !dropTarget) {
+              ids.forEach(function (id) {
+                var item = Render.nodeById(state, id);
+                var origin = originals[id];
+                if (item && origin) { item.x = origin.x; item.y = origin.y; }
+              });
+              clearDropHint();
+              renderAll();
+              toast('用例必须放在系统边界内，已撤回');
+            } else if (type === 'usecase' && node.kind === 'actor' && dropTarget) {
+              ids.forEach(function (id) {
+                var item = Render.nodeById(state, id);
+                var origin = originals[id];
+                if (item && origin) { item.x = origin.x; item.y = origin.y; }
+              });
+              clearDropHint();
+              renderAll();
+              toast('参与者不能放入系统边界');
+            } else if (chart.modulesRequireContainer && node.kind === 'module' && !dropTarget) {
+              ids.forEach(function (id) {
+                var item = Render.nodeById(state, id);
+                var origin = originals[id];
+                if (item && origin) { item.x = origin.x; item.y = origin.y; }
+              });
+              clearDropHint();
+              renderAll();
+              toast('模块必须放在层中，已放回原层');
+            } else {
+              // 只有跨容器才重算尺寸；同一容器内拖动保持原尺寸
+              reparentNode(node, dropTarget);
+            }
+          }
+          if (keepSize) { node.w = keepSize.w; node.h = keepSize.h; }
           saveState();
         }
       }
@@ -1812,18 +2371,25 @@
         if (side.indexOf('e') >= 0) want.x2 = Math.max(base.x2 + dx, base.x1 + minW);
         if (side.indexOf('n') >= 0) want.y1 = Math.min(base.y1 + dy, base.y2 - minH);
         if (side.indexOf('s') >= 0) want.y2 = Math.max(base.y2 + dy, base.y1 + minH);
-        var next = { x1: base.x1, y1: base.y1, x2: base.x2, y2: base.y2 };
-        ['x1', 'x2', 'y1', 'y2'].forEach(function (edge) {
-          next[edge] = clampContainerEdge(node, next, edge, want[edge], minW, minH);
-        });
+        var next = want;
         node.x = U.snap((next.x1 + next.x2) / 2, 2);
         node.y = U.snap((next.y1 + next.y2) / 2, 2);
         node.w = Math.max(minW, Math.round(next.x2 - next.x1));
         node.h = Math.max(minH, Math.round(next.y2 - next.y1));
+        if (isContainerKind(node.kind)) node.sizing = 'manual';
         renderAll();
       },
       onUp: function () {
-        if (resized) saveState();
+        if (resized) {
+          if (isContainerKind(node.kind)) {
+            fitNodeContainer(node);
+            fitNodeAncestors(node.id);
+          } else if (node.containerId) {
+            fitNodeAncestors(node.containerId);
+          }
+          renderAll();
+          saveState();
+        }
       }
     });
   }
@@ -1960,6 +2526,12 @@
       iconEl.className = 'menu-icon';
       iconEl.innerHTML = item.icon;
       btn.appendChild(iconEl);
+    }
+    if (item.swatch) {
+      var swatch = document.createElement('span');
+      swatch.className = 'menu-swatch';
+      swatch.style.background = item.swatch;
+      btn.appendChild(swatch);
     }
     var label = document.createElement('span');
     label.className = 'menu-label';
@@ -2246,6 +2818,10 @@
       select({ kind: 'group', id: hit.side || hit.id });
     } else if (hit.kind === 'divider') {
       select({ kind: 'divider', id: hit.id, groupId: hit.side });
+    } else if (hit.kind === 'note') {
+      select({ kind: 'note', id: hit.id });
+    } else if (hit.kind === 'rect-bg') {
+      select({ kind: 'rect', id: hit.id });
     }
   }
 
@@ -2260,8 +2836,25 @@
       var btn = e.target.closest('[data-create]');
       if (!btn) return;
       var kind = btn.getAttribute('data-create');
-      if (kind === 'participant') addParticipant();
-      else addNode(kind, worldCenter());
+      if (kind === 'participant') { addParticipant(); return; }
+      if (kind === 'usecase') {
+        var selectedBoundary = null;
+        if (sel && sel.kind === 'node' && !multiSel.length) {
+          var selectedNode = nodeByIdSafe(sel.id);
+          if (selectedNode && selectedNode.kind === 'boundary') selectedBoundary = selectedNode;
+        }
+        if (!selectedBoundary) { toast('请先选中一个系统边界'); return; }
+        addNode('usecase', { x: selectedBoundary.x, y: selectedBoundary.y + 20 }, { containerId: selectedBoundary.id });
+        return;
+      }
+      if (kind.indexOf('seq-') === 0) {
+        var center = worldCenter();
+        if (kind === 'seq-note') S.createNoteAt(center, api);
+        else if (kind === 'seq-rect') S.createRectAt(center, api);
+        else S.createGroupAt(center, api, null, kind.slice(4));
+        return;
+      }
+      addNode(kind, worldCenter());
     });
 
     refs.btnUndo.addEventListener('click', undo);
@@ -2296,6 +2889,13 @@
       showActivation = refs.chkActivation.checked;
       localStorage.setItem('mermaid-designer:activation', showActivation ? '1' : '0');
       renderAll();
+    });
+
+    refs.chkAutonumber.addEventListener('change', function () {
+      if (!state) return;
+      state.autonumber = refs.chkAutonumber.checked;
+      renderAll();
+      saveState();
     });
 
     $('btn-help').addEventListener('click', openHelpDialog);
@@ -2355,6 +2955,18 @@
     var hit = locate(e.target);
     var world = toWorld(e);
 
+    if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
+      if (!hit || hit.kind === 'bg') {
+        beginMarquee(e, world, true);
+        return;
+      }
+      var ctrlItem = selectionFromHit(hit);
+      if (ctrlItem) {
+        toggleMultiSelection(ctrlItem);
+        return;
+      }
+    }
+
     if (e.button === 1 || spaceDown) {
       e.preventDefault();
       beginPan(e);
@@ -2366,7 +2978,7 @@
     if (hit && hit.id) {
       if (type === 'sequence') {
         editable = hit.kind === 'participant' || hit.kind === 'message' || hit.kind === 'selfmsg' ||
-          hit.kind === 'group' || hit.kind === 'divider' || hit.kind === 'block';
+          hit.kind === 'group' || hit.kind === 'divider' || hit.kind === 'block' || hit.kind === 'note';
       } else {
         editable = hit.kind === 'node' || hit.kind === 'edge';
       }
@@ -2509,7 +3121,7 @@
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (sel) {
+      if (sel || multiSel.length) {
         e.preventDefault();
         deleteSelection();
       }
@@ -2871,9 +3483,9 @@
       '<div class="help-card wide"><h4>画布页 <span class="help-badge">多页</span></h4><p>底部页签切换画布页；双击重命名，右键可新建、删除、左右移动。有未保存更改时，工程名与页签显示红色 *。</p></div>',
       '<div class="help-card"><h4>层次图 <span class="help-badge">树形</span></h4><p>右键新建节点或添加子节点，拖动边缘圆点建立层级。</p></div>',
       '<div class="help-card"><h4>用例图 <span class="help-badge">参与者 / 用例</span></h4><p>右键创建参与者、用例和系统边界，拖动圆点建立关联。</p></div>',
-      '<div class="help-card wide"><h4>时序图 <span class="help-badge">生命线 / 消息</span></h4><p>从一条生命线拖到另一条创建消息，拖回自身创建自调用，在空白处框选创建分组；分组支持 loop / alt / par 类型与分割线。</p></div>',
+      '<div class="help-card wide"><h4>时序图 <span class="help-badge">生命线 / 消息</span></h4><p>从一条生命线拖到另一条创建消息，拖回自身创建自调用；右键空白处可在该时间位置创建分组，下方内容会自动后移。分组支持 loop / alt / par 类型与分割线。</p></div>',
       '<div class="help-card"><h4>数据流图 <span class="help-badge">实体 / 过程 / 存储</span></h4><p>右键创建外部实体、处理过程和存储，拖动圆点建立数据流。</p></div>',
-      '<div class="help-card"><h4>框架图 <span class="help-badge">层 / 模块</span></h4><p>右键创建层或模块，拖动圆点建立调用或数据流。</p></div>',
+      '<div class="help-card"><h4>框架图 <span class="help-badge">层 / 模块</span></h4><p>右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。</p></div>',
       '</div>',
       '<div class="help-section"><h3>通用操作</h3><ul>',
       '<li>双击图形或连线编辑文字；Delete 键删除选中项</li>',
@@ -2922,6 +3534,7 @@
     render: renderAll,
     persist: saveState,
     startDrag: startDrag,
+    beginPan: beginPan,
     setPreview: function (value) { preview = value; },
     setHover: function (value) { hover = value; },
     openEditor: openEditor,
@@ -2938,6 +3551,8 @@
   global.App = {
     mutate: mutate,
     addNode: addNode,
+    showDropHintBox: showDropHintBox,
+    clearDropHint: clearDropHint,
     addParticipant: addParticipant,
     deleteObject: deleteObject,
     editObject: editObject,

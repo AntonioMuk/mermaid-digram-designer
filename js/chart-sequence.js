@@ -8,8 +8,28 @@
   var LIFELINE_TOP = 102;
   var LANE_W = 210;
   var MIN_LANE_GAP = 120;
-  var GROUP_TYPES = ['loop', 'alt', 'par'];
+  var GROUP_TYPES = ['loop', 'alt', 'par', 'opt'];
   var GROUP_RX = 8;
+  var RECT_EXPORT_COLORS = ['rgb(231,245,249)', 'rgb(241,237,251)', 'rgb(251,234,242)', 'rgb(234,246,243)', 'rgb(238,241,246)'];
+
+  function rectColorKey(r) {
+    var key = Number(r && r.colorKey);
+    if (!isFinite(key) || key < 0 || key > 4) key = 0;
+    return Math.round(key);
+  }
+
+  function rectFillColor(r) {
+    var colors = (U.palette() || {}).seqRectColors || [];
+    return colors[rectColorKey(r)] || (U.palette() || {}).seqRectFill || 'rgba(72,161,190,0.22)';
+  }
+
+  function rectExportColor(r) {
+    var original = String(r && r.color || '').trim();
+    if (/^rgba?\([^)]*\)$/i.test(original)) return original;
+    return RECT_EXPORT_COLORS[rectColorKey(r)] || RECT_EXPORT_COLORS[0];
+  }
+
+
 
   function participantById(st, id) {
     for (var i = 0; i < st.participants.length; i++) {
@@ -75,6 +95,8 @@
       maxY = Math.max(maxY, m.y + h);
     });
     (st.groups || []).forEach(function (g) { maxY = Math.max(maxY, g.y2); });
+    (st.notes || []).forEach(function (n) { maxY = Math.max(maxY, n.y + 60); });
+    (st.rects || []).forEach(function (r) { maxY = Math.max(maxY, r.y2); });
     return Math.max(560, maxY + 120);
   }
 
@@ -89,6 +111,12 @@
     if (GROUP_TYPES.indexOf(type) >= 0) return type;
     var m = /^\s*(loop|alt|par)\b/i.exec(String(g.text || ''));
     return m ? m[1].toLowerCase() : 'alt';
+  }
+
+  function legacyRectColor(g) {
+    var text = String((g && g.text) || '').trim();
+    var m = /^\[?\s*(rgba?\([^)]*\))\s*\]?$/i.exec(text);
+    return m ? m[1] : null;
   }
 
   function groupTitle(g) {
@@ -330,9 +358,35 @@
     var hover = opts.hover;
     var editId = opts.editId;
 
-    // groups
     var pal = U.palette();
-    groups.slice().sort(function (a, b) { return a.y1 - b.y1; }).forEach(function (g) {
+
+    // 阶段背景框：最底层装饰，不属于分组容器
+    (st.rects || []).slice().sort(function (a, b) { return (a.z || 0) - (b.z || 0); }).forEach(function (r) {
+      var rsel = !!(sel && sel.kind === 'rect' && sel.id === r.id);
+      layers.groups.appendChild(U.svg('rect', {
+        x: r.x1, y: r.y1, width: Math.max(10, r.x2 - r.x1), height: Math.max(10, r.y2 - r.y1),
+        rx: 0,
+        fill: rectFillColor(r),
+        'fill-opacity': 1,
+        stroke: 'none',
+        'stroke-width': 0,
+        'data-hit': 'rect-bg', 'data-id': r.id
+      }));
+      if (rsel) {
+        [['nw', r.x1, r.y1], ['ne', r.x2, r.y1], ['sw', r.x1, r.y2], ['se', r.x2, r.y2]].forEach(function (h) {
+          var hg = U.svg('g', { 'data-hit': 'rect-resize', 'data-id': r.id, 'data-side': h[0] });
+          hg.appendChild(U.svg('rect', {
+            x: h[1] - 5, y: h[2] - 5, width: 10, height: 10, rx: 2,
+            fill: pal.gripFill, stroke: pal.accent, 'stroke-width': 1.5
+          }));
+          layers.overlay.appendChild(hg);
+        });
+      }
+    });
+
+    // groups
+    var orderedGroups = groups.slice().sort(function (a, b) { return groupOrder(st, a, b); });
+    orderedGroups.forEach(function (g) {
       var selected = !!(sel && sel.kind === 'group' && sel.id === g.id);
       var gType = groupType(g);
       var colors = groupColors(pal, g);
@@ -340,7 +394,8 @@
       grp.appendChild(U.svg('rect', {
         x: g.x1, y: g.y1, width: Math.max(10, g.x2 - g.x1), height: Math.max(10, g.y2 - g.y1),
         rx: GROUP_RX,
-        fill: selected ? colors.fillActive : colors.fill,
+        fill: pal.groupFillOpaque || '#ffffff',
+        'fill-opacity': 0.4,
         stroke: selected ? colors.tag : colors.stroke,
         'stroke-width': selected ? 2 : 1.4,
         'stroke-dasharray': '8 6'
@@ -364,7 +419,7 @@
       tag.appendChild(U.svg('path', {
         d: tagD,
         fill: colors.tag,
-        'fill-opacity': 0.12,
+        'fill-opacity': U.theme() === 'dark' ? 0.22 : 0.12,
         stroke: colors.tag,
         'stroke-width': selected ? 1.8 : 1.1
       }));
@@ -461,6 +516,20 @@
       }
     });
 
+    // 分组标题拖拽带：避免消息标题/标签盖住分组框后拖不动，同时避开四角缩放手柄
+    orderedGroups.forEach(function (g) {
+      layers.overlay.appendChild(U.svg('rect', {
+        x: g.x1 + 14,
+        y: g.y1,
+        width: Math.max(10, g.x2 - g.x1 - 28),
+        height: 16,
+        fill: 'rgba(0,0,0,0)',
+        'data-hit': 'group',
+        'data-id': g.id,
+        class: 'container-drag-strip seq-drag-strip'
+      }));
+    });
+
     // lifelines + hit areas
     // 生命线画在分组矩形之上、激活条之下，保证激活条覆盖生命线（执行中）而不是被生命线切穿
     var lineLayer = layers.groups || layers.edges;
@@ -505,6 +574,7 @@
     });
 
     // messages
+    var autoNo = 0;
     sortedMessages(st).forEach(function (m) {
       var from = participantById(st, m.from);
       var to = participantById(st, m.to);
@@ -565,6 +635,7 @@
       }));
 
       var text = m.text || global.I18n.t('消息');
+      if (st.autonumber !== false) autoNo++;
       var tw = U.measure(text, 12.5) + 14;
       var bgX = labelAnchor === 'start' ? labelX - 6 : labelX - tw / 2;
       if (editId !== m.id) {
@@ -575,6 +646,8 @@
           height: 19,
           rx: 4,
           fill: pal.seqLabelBg,
+          stroke: pal.seqLabelBorder,
+          'stroke-width': pal.seqLabelBorder === 'none' ? 0 : 1,
           'pointer-events': 'none'
         }));
         var t = U.svg('text', {
@@ -587,6 +660,23 @@
         });
         t.textContent = text;
         g.appendChild(t);
+      }
+
+      if (st.autonumber !== false) {
+        var badgeX = from.x;
+        var badgeY = m.y;
+        g.appendChild(U.svg('circle', {
+          cx: badgeX, cy: badgeY, r: 9.5,
+          fill: pal.seqBadgeFill, stroke: pal.seqBadgeStroke, 'stroke-width': 1.4,
+          'pointer-events': 'none'
+        }));
+        var noText = U.svg('text', {
+          x: badgeX, y: badgeY + 3.5,
+          'font-size': 10, 'font-weight': 600, 'font-family': U.FONT,
+          fill: pal.seqBadgeText, 'text-anchor': 'middle', 'pointer-events': 'none'
+        });
+        noText.textContent = autoNo;
+        g.appendChild(noText);
       }
 
       if (m.from === m.to) {
@@ -609,6 +699,43 @@
       }
 
       layers.edges.appendChild(g);
+    });
+
+    // notes
+    (st.notes || []).forEach(function (n) {
+      var box = noteBox(st, n);
+      var selected = !!(sel && sel.kind === 'note' && sel.id === n.id);
+      var ng = U.svg('g', { 'data-hit': 'note', 'data-id': n.id, class: 'seq-note' });
+      ng.appendChild(U.svg('rect', {
+        x: box.x, y: box.y, width: box.w, height: box.h, rx: 0,
+        fill: pal.seqNoteFill, stroke: selected ? pal.accent : pal.seqNoteStroke,
+        'stroke-width': selected ? 2 : 1.2
+      }));
+      ng.appendChild(U.svg('path', {
+        d: 'M' + (box.x + box.w - 16) + ',' + box.y + ' H' + (box.x + box.w) + ' V' + (box.y + 16) + ' Z',
+        fill: pal.seqNoteFold, stroke: pal.seqNoteStroke, 'stroke-width': 1
+      }));
+      var lineH = 17;
+      var textTop = box.y + (box.h - box.lines.length * lineH) / 2;
+      box.lines.forEach(function (line, idx) {
+        var t = U.svg('text', {
+          x: box.x + 12, y: textTop + 12.5 + idx * lineH,
+          'font-size': 12.5, 'font-family': U.FONT, fill: pal.seqNoteText
+        });
+        t.textContent = line;
+        ng.appendChild(t);
+      });
+      layers.nodes.appendChild(ng);
+      if (selected) {
+        [['nw', box.x, box.y], ['ne', box.x + box.w, box.y], ['sw', box.x, box.y + box.h], ['se', box.x + box.w, box.y + box.h]].forEach(function (h) {
+          var hg = U.svg('g', { 'data-hit': 'note-resize', 'data-id': n.id, 'data-side': h[0] });
+          hg.appendChild(U.svg('rect', {
+            x: h[1] - 5, y: h[2] - 5, width: 10, height: 10, rx: 2,
+            fill: pal.gripFill, stroke: pal.accent, 'stroke-width': 1.5
+          }));
+          layers.overlay.appendChild(hg);
+        });
+      }
     });
 
     // participant headers
@@ -729,33 +856,112 @@
 
     if (!kind || kind === 'bg') {
       api.select(null);
-      var start = world;
-      var moved = false;
-      api.startDrag({
-        onMove: function (w) {
-          if (!moved && Math.hypot(w.x - start.x, w.y - start.y) < 4) return;
-          moved = true;
-          var r = normalizeRect(start, w);
-          api.setPreview({ type: 'rect', x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 });
-          api.render();
-        },
-        onUp: function (w) {
-          api.setPreview(null);
-          if (!moved) {
-            api.render();
-            return;
-          }
-          var r = normalizeRect(start, w);
-          api.render();
-          if (r.x2 - r.x1 < 70 || r.y2 - r.y1 < 50) return;
-          createGroup(st, r, api);
-        }
-      });
+      if (api.beginPan) api.beginPan(e);
       return true;
     }
 
     if (kind === 'block') {
       api.select({ kind: 'group', id: hit.side || hit.id });
+      return true;
+    }
+
+    if (kind === 'note-resize') {
+      var nr = (st.notes || []).find(function (n) { return n.id === hit.id; });
+      if (!nr) return true;
+      api.select({ kind: 'note', id: nr.id });
+      var nrSide = hit.side || 'se';
+      var nrStart = world;
+      var nrBox = noteBox(st, nr);
+      var nrBase = { x: nrBox.x, w: nrBox.w, h: nrBox.h, y: nr.y };
+      var nrMoved = false;
+      api.startDrag({
+        onMove: function (w) {
+          var dx = w.x - nrStart.x;
+          var dy = w.y - nrStart.y;
+          if (!nrMoved && Math.hypot(dx, dy) < 2) return;
+          if (!nrMoved) { nrMoved = true; api.pushUndo(); }
+          var nw = nrBase.w, nh = nrBase.h, nx = nrBase.x;
+          if (nrSide.indexOf('e') >= 0) nw = nrBase.w + dx;
+          if (nrSide.indexOf('w') >= 0) { nw = nrBase.w - dx; nx = nrBase.x + dx; }
+          if (nrSide.indexOf('s') >= 0) nh = nrBase.h + dy;
+          if (nrSide.indexOf('n') >= 0) { nh = nrBase.h - dy; nr.y = Math.max(LIFELINE_TOP + 10, nrBase.y + dy); }
+          nr.x = Math.round(nx);
+          nr.dx = 0;
+          nr.w = Math.max(120, Math.round(nw));
+          nr.h = Math.max(38, Math.round(nh));
+          api.render();
+        },
+        onUp: function () { if (nrMoved) { refreshGroups(st); api.persist(); } api.render(); }
+      });
+      return true;
+    }
+
+    if (kind === 'note') {
+      var note = (st.notes || []).find(function (n) { return n.id === hit.id; });
+      if (!note) return true;
+      api.select({ kind: 'note', id: note.id });
+      var noteStartX = world.x;
+      var noteStartY = world.y;
+      var noteBaseX = noteBox(st, note).x;
+      var noteBaseY = note.y;
+      var noteMoved = false;
+      api.startDrag({
+        onMove: function (w) {
+          if (!noteMoved && Math.hypot(w.x - noteStartX, w.y - noteStartY) < 3) return;
+          if (!noteMoved) { noteMoved = true; api.pushUndo(); }
+          note.y = Math.max(LIFELINE_TOP + 10, Math.round(U.snap(noteBaseY + w.y - noteStartY, 2)));
+          note.x = Math.round(noteBaseX + w.x - noteStartX);
+          note.dx = 0;
+          api.render();
+        },
+        onUp: function () { if (noteMoved) api.persist(); api.render(); }
+      });
+      return true;
+    }
+
+    if (kind === 'rect-bg') {
+      var rect = (st.rects || []).find(function (r) { return r.id === hit.id; });
+      if (!rect) return true;
+      api.select({ kind: 'rect', id: rect.id });
+      var rectSx = world.x, rectSy = world.y;
+      var rectBase = { x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y2 };
+      var rectMoved = false;
+      api.startDrag({
+        onMove: function (w) {
+          var dx = w.x - rectSx, dy = w.y - rectSy;
+          if (!rectMoved && Math.hypot(dx, dy) < 3) return;
+          if (!rectMoved) { rectMoved = true; api.pushUndo(); }
+          rect.x1 = Math.round(rectBase.x1 + dx);
+          rect.y1 = Math.round(rectBase.y1 + dy);
+          rect.x2 = Math.round(rectBase.x2 + dx);
+          rect.y2 = Math.round(rectBase.y2 + dy);
+          api.render();
+        },
+        onUp: function () { if (rectMoved) api.persist(); api.render(); }
+      });
+      return true;
+    }
+
+    if (kind === 'rect-resize') {
+      var rr = (st.rects || []).find(function (r) { return r.id === hit.id; });
+      if (!rr) return true;
+      api.select({ kind: 'rect', id: rr.id });
+      var side = hit.side || 'se';
+      var rrStart = world;
+      var rrBase = { x1: rr.x1, y1: rr.y1, x2: rr.x2, y2: rr.y2 };
+      var rrMoved = false;
+      api.startDrag({
+        onMove: function (w) {
+          if (!rrMoved && Math.hypot(w.x - rrStart.x, w.y - rrStart.y) < 2) return;
+          if (!rrMoved) { rrMoved = true; api.pushUndo(); }
+          if (side.indexOf('w') >= 0) rr.x1 = Math.min(Math.round(w.x), rr.x2 - 80);
+          if (side.indexOf('e') >= 0) rr.x2 = Math.max(Math.round(w.x), rr.x1 + 80);
+          if (side.indexOf('n') >= 0) rr.y1 = Math.min(Math.round(w.y), rr.y2 - 60);
+          if (side.indexOf('s') >= 0) rr.y2 = Math.max(Math.round(w.y), rr.y1 + 60);
+          api.render();
+        },
+        onUp: function () { if (rrMoved) api.persist(); api.render(); }
+      });
       return true;
     }
 
@@ -775,7 +981,6 @@
             api.pushUndo();
           }
           dragP.x = U.clamp(Math.round(U.snap(baseX + dx, 2)), 60, 6000);
-          refreshGroups(st);
           api.render();
         },
         onUp: function () {
@@ -842,7 +1047,7 @@
           var id = U.uid('msg');
           var isSelf = from.id === target.id;
           api.mutate(function (s) {
-            s.messages.push({
+            var msg = {
               id: id,
               from: from.id,
               to: target.id,
@@ -850,7 +1055,21 @@
               text: global.I18n.t('消息'),
               dashed: false,
               h: isSelf ? 30 : undefined
-            });
+            };
+            s.messages.push(msg);
+            var a = participantById(s, msg.from);
+            var b = participantById(s, msg.to);
+            var cx = a ? a.x : 0;
+            var cy = msg.y + (isSelf ? Math.max(18, msg.h || 30) / 2 : 0);
+            var owner = pickGroupTarget(s, cx, cy, { id: '__new_message__', parentId: null }, false);
+            if (owner) {
+              var g = s.groups.find(function (x) { return x.id === owner; });
+              if (g) {
+                g.msgIds = g.msgIds || [];
+                g.msgIds.push(id);
+              }
+            }
+            refreshGroups(s);
           });
           api.select({ kind: 'message', id: id });
         }
@@ -864,12 +1083,14 @@
       api.select({ kind: 'message', id: hit.id });
       var startWorld = world;
       var movedMsg = false;
-      var ctrlMsg = !!(e && (e.ctrlKey || e.metaKey));
+      var shiftMsg = !!(e && e.shiftKey);
       var msgBaseY = message.y;
       var msgSpan = message.from === message.to ? Math.max(18, message.h || 30) : 0;
-      var msgTail = ctrlMsg ? captureTail(st, msgBaseY + msgSpan, { skipMessage: message.id }) : null;
+      var msgTail = shiftMsg ? captureTail(st, msgBaseY + msgSpan, { skipMessage: message.id }) : null;
+      var msgOwner = ownerOfMessage(st, message.id);
+      var msgTarget = msgOwner;
       api.startDrag({
-        onMove: function (w) {
+        onMove: function (w, ev) {
           if (!movedMsg && Math.abs(w.y - startWorld.y) < 4) return;
           if (!movedMsg) {
             movedMsg = true;
@@ -877,11 +1098,24 @@
           }
           message.y = U.clamp(Math.round(U.snap(w.y, 4)), LIFELINE_TOP + 30, 6000);
           if (msgTail) applyTail(st, msgTail, message.y - msgBaseY);
-          refreshGroups(st);
           api.render();
+          var fm = participantById(st, message.from);
+          var msgCx = fm ? fm.x : message.y;
+          var msgCy = message.y + (message.from === message.to ? Math.max(18, message.h || 30) / 2 : 0);
+          msgTarget = pickGroupTarget(st, msgCx, msgCy, { id: '__message__', parentId: msgOwner }, !!(ev && ev.altKey));
+          var tg = msgTarget && msgTarget !== msgOwner ? st.groups.find(function (g) { return g.id === msgTarget; }) : null;
+          if (tg && global.App) global.App.showDropHintBox({ x: tg.x1, y: tg.y1, w: tg.x2 - tg.x1, h: tg.y2 - tg.y1 });
+          else if (global.App) global.App.clearDropHint();
         },
         onUp: function () {
-          if (movedMsg) api.persist();
+          if (global.App) global.App.clearDropHint();
+          if (movedMsg) {
+            if (msgTarget !== msgOwner) {
+              setMessageOwner(st, message.id, msgTarget);
+              refreshGroups(st);
+            }
+            api.persist();
+          }
           api.render();
         }
       });
@@ -895,10 +1129,10 @@
       var selfStart = world;
       var selfMoved = false;
       var onTop = hit.side === 'top';
-      var ctrlSelf = !!(e && (e.ctrlKey || e.metaKey));
+      var shiftSelf = !!(e && e.shiftKey);
       var baseSelfY = selfMsg.y;
       var baseSelfH = Math.max(18, selfMsg.h || 30);
-      var selfTail = ctrlSelf ? captureTail(st, baseSelfY + baseSelfH, { skipMessage: selfMsg.id }) : null;
+      var selfTail = shiftSelf ? captureTail(st, baseSelfY + baseSelfH, { skipMessage: selfMsg.id }) : null;
       api.startDrag({
         onMove: function (w) {
           if (!selfMoved && Math.abs(w.y - selfStart.y) < 3) return;
@@ -907,7 +1141,7 @@
             api.pushUndo();
           }
           if (onTop) {
-            if (ctrlSelf) {
+            if (shiftSelf) {
               // ctrl 拖动起始线：整条自调用消息一起移动（结束线跟随），并联动下方要素
               selfMsg.y = U.clamp(Math.round(U.snap(w.y, 4)), LIFELINE_TOP + 30, 6000);
               if (selfTail) applyTail(st, selfTail, selfMsg.y - baseSelfY);
@@ -921,11 +1155,19 @@
             selfMsg.h = U.clamp(Math.round(w.y - selfMsg.y), 18, 320);
             if (selfTail) applyTail(st, selfTail, selfMsg.h - baseSelfH);
           }
-          refreshGroups(st);
           api.render();
         },
-        onUp: function () {
-          if (selfMoved) api.persist();
+        onUp: function (w, ev) {
+          if (selfMoved) {
+            var selfOwner = ownerOfMessage(st, selfMsg.id);
+            var selfP = participantById(st, selfMsg.from);
+            var selfTarget = pickGroupTarget(st, selfP ? selfP.x : w.x, selfMsg.y + Math.max(18, selfMsg.h || 30) / 2, { id: '__selfmsg__', parentId: selfOwner }, !!(ev && ev.altKey));
+            if (selfTarget !== selfOwner) {
+              setMessageOwner(st, selfMsg.id, selfTarget);
+              refreshGroups(st);
+            }
+            api.persist();
+          }
           api.render();
         }
       });
@@ -938,10 +1180,10 @@
       if (!divider || !dividerGroup) return true;
       api.select({ kind: 'divider', id: divider.id, groupId: dividerGroup.id });
       var divMoved = false;
-      var ctrlDiv = !!(e && (e.ctrlKey || e.metaKey));
+      var shiftDiv = !!(e && e.shiftKey);
       var baseDivY = divider.y;
       var baseDivY2 = dividerGroup.y2;
-      var divTail = ctrlDiv ? captureTail(st, baseDivY, { skipDivider: divider.id, skipGroup: dividerGroup.id }) : null;
+      var divTail = shiftDiv ? captureTail(st, baseDivY, { skipDivider: divider.id, skipGroup: dividerGroup.id }) : null;
       api.startDrag({
         onMove: function (w) {
           if (!divMoved && Math.abs(w.y - world.y) < 3) return;
@@ -949,7 +1191,7 @@
             divMoved = true;
             api.pushUndo();
           }
-          if (ctrlDiv) {
+          if (shiftDiv) {
             // ctrl 拖动分割线：分割线以下整体跟随，所属分组高度随之增减
             var nextY = U.clamp(Math.round(U.snap(w.y, 2)), dividerGroup.y1 + 40, 6000);
             divider.y = nextY;
@@ -989,15 +1231,19 @@
           if (sideName.indexOf('e') >= 0) next.x2 = Math.max(Math.round(w.x), next.x1 + 80);
           if (sideName.indexOf('n') >= 0) next.y1 = Math.min(Math.round(w.y), next.y2 - 50);
           if (sideName.indexOf('s') >= 0) next.y2 = Math.max(Math.round(w.y), next.y1 + 50);
-          // 与其它分组避让：上下夹紧，避免两个分组在纵向重叠
-          (st.groups || []).forEach(function (o) {
-            if (o.id === resizeGroup.id) return;
-            if (next.y1 < o.y2 + 8 && next.y2 > o.y1 - 8) {
-              if (sideName.indexOf('n') >= 0 && next.y1 < o.y2 + 8) next.y1 = o.y2 + 8;
-              if (sideName.indexOf('s') >= 0 && next.y2 > o.y1 - 8) next.y2 = o.y1 - 8;
-            }
-          });
           next.y2 = Math.max(next.y2, next.y1 + 50);
+          if (resizeGroup.parentId) {
+            var parentGroup = st.groups.find(function (x) { return x.id === resizeGroup.parentId; });
+            if (parentGroup) {
+              var inset = 16;
+              next.x1 = Math.max(next.x1, parentGroup.x1 + inset);
+              next.x2 = Math.min(next.x2, parentGroup.x2 - inset);
+              next.y1 = Math.max(next.y1, parentGroup.y1 + inset);
+              next.y2 = Math.min(next.y2, parentGroup.y2 - inset);
+              if (next.x2 - next.x1 < 80) next.x2 = Math.min(parentGroup.x2 - inset, next.x1 + 80);
+              if (next.y2 - next.y1 < 50) next.y2 = Math.min(parentGroup.y2 - inset, next.y1 + 50);
+            }
+          }
           resizeGroup.x1 = next.x1;
           resizeGroup.y1 = next.y1;
           resizeGroup.x2 = next.x2;
@@ -1007,11 +1253,17 @@
             d.y = U.clamp(d.y, next.y1 + 20, next.y2 - 12);
           });
           captureMessages(st, resizeGroup);
-          refreshGroups(st);
           api.render();
         },
         onUp: function () {
-          if (resized) api.persist();
+          if (resized) {
+            snapGroupEdgeToChildren(st, resizeGroup, sideName, baseRect.y1, baseRect.y2);
+            clampGroupToParent(st, resizeGroup);
+            adoptContainedGroups(st, resizeGroup);
+            captureMessages(st, resizeGroup);
+            refreshGroups(st);
+            api.persist();
+          }
           api.render();
         }
       });
@@ -1024,50 +1276,57 @@
       if (!grp) return true;
       var groupStart = world;
       var groupMoved = false;
-      var msgOrigins = groupMessages(st, grp).map(function (m) { return { m: m, y: m.y }; });
-      var divOrigins = (grp.dividers || []).map(function (d) { return { d: d, y: d.y }; });
+      var startW = grp.x2 - grp.x1;
+      var startH = grp.y2 - grp.y1;
+      var movingGroups = [grp].concat(descendantGroups(st, grp));
+      var groupOrigins = movingGroups.map(function (g) { return { g: g, x1: g.x1, x2: g.x2, y1: g.y1, y2: g.y2 }; });
+      var msgOrigins = allMessagesInGroup(st, grp).map(function (m) { return { m: m, y: m.y }; });
+      var divOrigins = [];
+      movingGroups.forEach(function (g) {
+        (g.dividers || []).forEach(function (d) { divOrigins.push({ d: d, y: d.y }); });
+      });
       var baseY1 = grp.y1;
       var baseY2 = grp.y2;
-      var ctrlGrp = !!(e && (e.ctrlKey || e.metaKey));
-      var grpTail = ctrlGrp ? captureTail(st, baseY2, { skipGroup: grp.id }) : null;
+      var shiftGrp = !!(e && e.shiftKey);
+      var grpTail = shiftGrp ? captureTail(st, baseY2, { skipGroup: grp.id }) : null;
+      var dropTarget = grp.parentId || null;
       api.startDrag({
-        onMove: function (w) {
-          var raw = w.y - groupStart.y;
-          if (!groupMoved && Math.abs(raw) < 3) return;
+        onMove: function (w, ev) {
+          var rawY = w.y - groupStart.y;
+          if (!groupMoved && Math.abs(rawY) < 3) return;
           if (!groupMoved) {
             groupMoved = true;
             api.pushUndo();
           }
-          var dy = Math.round(raw);
-          if (!ctrlGrp) {
-            var prevBottom = -Infinity;
-            var nextTop = Infinity;
-            (st.groups || []).forEach(function (o) {
-              if (o.id === grp.id) return;
-              if (o.y2 <= baseY1 + 1) prevBottom = Math.max(prevBottom, o.y2);
-              if (o.y1 >= baseY2 - 1) nextTop = Math.min(nextTop, o.y1);
-            });
-            if (prevBottom > -Infinity) dy = Math.max(dy, prevBottom + 10 - baseY1);
-            if (nextTop < Infinity) dy = Math.min(dy, nextTop - 10 - baseY2);
-          }
-          if (msgOrigins.length) {
-            var minMsgY = Infinity;
-            msgOrigins.forEach(function (o) { minMsgY = Math.min(minMsgY, o.y); });
-            dy = Math.max(dy, LIFELINE_TOP + 20 - minMsgY);
-          }
+          var dy = Math.round(rawY);
           msgOrigins.forEach(function (o) { o.m.y = o.y + dy; });
           divOrigins.forEach(function (o) { o.d.y = o.y + dy; });
-          grp.y1 = baseY1 + dy;
-          grp.y2 = baseY2 + dy;
+          groupOrigins.forEach(function (o) {
+            o.g.y1 = o.y1 + dy;
+            o.g.y2 = o.y2 + dy;
+          });
           if (grpTail) applyTail(st, grpTail, dy);
-          refreshGroups(st);
           api.render();
+          dropTarget = pickGroupTarget(st, w.x, w.y, grp, !!(ev && ev.altKey));
+          var targetGroup = dropTarget && dropTarget !== (grp.parentId || null) ? st.groups.find(function (g) { return g.id === dropTarget; }) : null;
+          if (targetGroup && global.App) global.App.showDropHintBox({ x: targetGroup.x1, y: targetGroup.y1, w: targetGroup.x2 - targetGroup.x1, h: targetGroup.y2 - targetGroup.y1 });
+          else if (global.App) global.App.clearDropHint();
         },
         onUp: function () {
-          if (groupMoved) api.persist();
+          if (global.App) global.App.clearDropHint();
+          if (groupMoved) {
+            if (dropTarget !== (grp.parentId || null)) {
+              grp.parentId = dropTarget || null;
+              refreshGroups(st);
+            }
+            grp.x2 = grp.x1 + startW;
+            grp.y2 = grp.y1 + startH;
+            api.persist();
+          }
           api.render();
         }
       });
+
       return true;
     }
 
@@ -1085,8 +1344,7 @@
       var b = participantById(st, m.to);
       if (!a || !b) return false;
       return m.y >= rect.y1 - 8 && m.y <= rect.y2 + 8 &&
-        a.x >= rect.x1 - 30 && a.x <= rect.x2 + 30 &&
-        b.x >= rect.x1 - 30 && b.x <= rect.x2 + 30;
+        a.x >= rect.x1 - 30 && a.x <= rect.x2 + 30;
     });
 
     var pad = { l: DEFAULT_GROUP_PAD.l, r: DEFAULT_GROUP_PAD.r, t: DEFAULT_GROUP_PAD.t, b: DEFAULT_GROUP_PAD.b };
@@ -1106,19 +1364,27 @@
       var maxY = Math.max.apply(null, ys);
       pad.l = U.clamp(minX - rect.x1, 40, 280);
       pad.r = U.clamp(rect.x2 - maxX, 40, 280);
-      pad.t = U.clamp(minY - rect.y1, 20, 120);
+      pad.t = U.clamp(minY - rect.y1, 44, 120);
       pad.b = U.clamp(rect.y2 - maxY, 20, 120);
     }
 
     var id = U.uid('grp');
+    var parent = null;
+    (st.groups || []).forEach(function (g) {
+      if (rect.x1 >= g.x1 - 1 && rect.x2 <= g.x2 + 1 && rect.y1 >= g.y1 - 1 && rect.y2 <= g.y2 + 1) {
+        if (!parent || (g.x2 - g.x1) * (g.y2 - g.y1) < (parent.x2 - parent.x1) * (parent.y2 - parent.y1)) parent = g;
+      }
+    });
     var group = {
       id: id,
+      parentId: parent ? parent.id : null,
       text: '',
       type: 'alt',
       x1: rect.x1,
       y1: rect.y1,
       x2: rect.x2,
       y2: rect.y2,
+      z: nextGroupZ(st),
       pad: pad,
       dividers: [],
       msgIds: msgs.map(function (m) { return m.id; })
@@ -1126,13 +1392,330 @@
     api.mutate(function (s) {
       s.groups.push(group);
       refreshGroups(s);
-      avoidGroupOverlap(s, group);
     });
     api.select({ kind: 'group', id: id });
     api.toast(global.I18n.t('已创建分组，包含 %s 条消息', msgs.length));
   }
 
-  var DEFAULT_GROUP_PAD = { l: 100, r: 100, t: 34, b: 38 };
+  var GROUP_DEFAULT_H = 160;
+  var GROUP_INSERT_GAP = 24;
+
+  function createNoteAt(world, api) {
+    var st = api.state();
+    var best = null;
+    var bestDist = Infinity;
+    (st.participants || []).forEach(function (p) {
+      var d = Math.abs(p.x - world.x);
+      if (d < bestDist) { bestDist = d; best = p; }
+    });
+    var id = U.uid('note');
+    api.mutate(function (s) {
+      s.notes = s.notes || [];
+      s.notes.push({
+        id: id,
+        kind: 'over',
+        participants: best ? [best.id] : [],
+        text: '备注',
+        y: Math.max(LIFELINE_TOP + 10, Math.round(world.y)),
+        groupId: null
+      });
+      refreshGroups(s);
+    });
+    api.select({ kind: 'note', id: id });
+    setTimeout(function () { api.edit('note', id); }, 0);
+  }
+
+  function createRectAt(world, api) {
+    var st = api.state();
+    var xs = (st.participants || []).map(function (p) { return p.x; });
+    var x1 = xs.length ? Math.min.apply(null, xs) - 100 : 80;
+    var x2 = xs.length ? Math.max.apply(null, xs) + 100 : 900;
+    var y1 = Math.max(LIFELINE_TOP + 10, Math.round(world.y - 150));
+    api.mutate(function (s) {
+      s.rects = s.rects || [];
+      var id = U.uid('rect');
+      s.rects.push({ id: id, colorKey: 0, color: RECT_EXPORT_COLORS[0], x1: x1, y1: y1, x2: x2, y2: y1 + 300, z: s.rects.length });
+      api.select({ kind: 'rect', id: id });
+    });
+  }
+
+  function createGroupAt(world, api, parentGroup, forcedType) {
+    var st = api.state();
+    var H = GROUP_DEFAULT_H;
+    var GAP = GROUP_INSERT_GAP;
+    var parent = parentGroup ? st.groups.find(function (g) { return g.id === parentGroup.id; }) : null;
+    var skip = new Set();
+    if (parent) {
+      var cur = parent;
+      var guardP = 0;
+      while (cur && guardP++ < 50) { skip.add(cur.id); cur = st.groups.find(function (g) { return g.id === cur.parentId; }); }
+    }
+    var minY = parent ? parent.y1 + 22 : LIFELINE_TOP + 20;
+    var y0 = U.snap(Math.max(minY, world.y), 2);
+
+    function aboveBottom(y) {
+      var bottom = -Infinity;
+      (st.messages || []).forEach(function (m) {
+        var mh = m.from === m.to ? Math.max(18, m.h || 30) : 0;
+        var top = m.y;
+        var b = m.y + mh;
+        if (top < y - 0.5 && b > y - 0.5) bottom = Math.max(bottom, b);
+      });
+      (st.groups || []).forEach(function (g) {
+        if (skip.has(g.id)) return;
+        if (g.y1 < y - 0.5 && g.y2 > y - 0.5) bottom = Math.max(bottom, g.y2);
+      });
+      (st.groups || []).forEach(function (g) {
+        (g.dividers || []).forEach(function (d) {
+          if (d.y < y - 0.5 && d.y > bottom) {
+            // 分割线属于分组，分组本身已经参与判断
+          }
+        });
+      });
+      return bottom;
+    }
+
+    // 避让上方：若插入点落在已有要素内部，向下退到该要素之后
+    for (var guard = 0; guard < 20; guard++) {
+      var bottom = aboveBottom(y0);
+      if (!isFinite(bottom)) break;
+      y0 = U.snap(bottom + GAP, 2);
+    }
+
+    var shift = H + GAP;
+    var xs = (st.participants || []).map(function (p) { return p.x; });
+    var x1, x2;
+    if (parent) {
+      x1 = parent.x1 + 16;
+      x2 = parent.x2 - 16;
+      if (x2 - x1 < 240) {
+        var pcx = (parent.x1 + parent.x2) / 2;
+        x1 = pcx - 120;
+        x2 = pcx + 120;
+      }
+    } else if (xs.length) {
+      x1 = Math.min.apply(null, xs) - 100;
+      x2 = Math.max.apply(null, xs) + 100;
+    } else {
+      x1 = world.x - 300;
+      x2 = world.x + 300;
+    }
+    if (x2 - x1 < 420) {
+      var cx = (x1 + x2) / 2;
+      x1 = cx - 210;
+      x2 = cx + 210;
+    }
+
+    var newId = U.uid('grp');
+    api.mutate(function (s) {
+      (s.messages || []).forEach(function (m) { if (m.y >= y0 - 0.5) m.y += shift; });
+      (s.groups || []).forEach(function (g) {
+        if (g.y1 >= y0 - 0.5) {
+          g.y1 += shift;
+          g.y2 += shift;
+          (g.dividers || []).forEach(function (d) { d.y += shift; });
+        }
+      });
+      if (parent) {
+        var pg = s.groups.find(function (g) { return g.id === parent.id; });
+        if (pg) pg.manual = true;
+      }
+      s.groups.push({
+        id: newId,
+        parentId: parent ? parent.id : null,
+        text: '',
+        type: forcedType || 'alt',
+        x1: x1,
+        y1: y0,
+        x2: x2,
+        y2: y0 + H,
+        z: nextGroupZ(s),
+        pad: { l: DEFAULT_GROUP_PAD.l, r: DEFAULT_GROUP_PAD.r, t: DEFAULT_GROUP_PAD.t, b: DEFAULT_GROUP_PAD.b },
+        dividers: [],
+        msgIds: []
+      });
+      refreshGroups(s);
+    });
+    api.select({ kind: 'group', id: newId });
+    api.toast(global.I18n.t('已创建分组'));
+  }
+
+  var DEFAULT_GROUP_PAD = { l: 100, r: 100, t: 54, b: 42 };
+
+  function childGroups(st, parentId) {
+    return (st.groups || []).filter(function (g) { return (g.parentId || null) === (parentId || null); });
+  }
+
+  function descendantGroups(st, root) {
+    var out = [];
+    childGroups(st, root.id).forEach(function (g) {
+      out.push(g);
+      out = out.concat(descendantGroups(st, g));
+    });
+    return out;
+  }
+
+  function nextGroupZ(st) {
+    var z = 0;
+    (st.groups || []).forEach(function (g) { z = Math.max(z, Number(g.z) || 0); });
+    return z + 1;
+  }
+
+  function groupOrder(st, a, b) {
+    return groupDepth(st, a) - groupDepth(st, b) || (Number(a.z) || 0) - (Number(b.z) || 0) || a.y1 - b.y1;
+  }
+
+  function clampGroupToParent(st, g) {
+    if (!g.parentId) return;
+    var parent = (st.groups || []).find(function (x) { return x.id === g.parentId; });
+    if (!parent) return;
+    var inset = 16;
+    g.x1 = Math.max(g.x1, parent.x1 + inset);
+    g.x2 = Math.min(g.x2, parent.x2 - inset);
+    g.y1 = Math.max(g.y1, parent.y1 + inset);
+    g.y2 = Math.min(g.y2, parent.y2 - inset);
+    if (g.x2 - g.x1 < 80) g.x2 = Math.min(parent.x2 - inset, g.x1 + 80);
+    if (g.y2 - g.y1 < 50) g.y2 = Math.min(parent.y2 - inset, g.y1 + 50);
+  }
+
+  function adoptContainedGroups(st, g) {
+    (st.groups || []).forEach(function (other) {
+      if (other.id === g.id) return;
+      if (other.parentId && other.parentId !== g.id) return;
+      if (other.x1 >= g.x1 - 1 && other.x2 <= g.x2 + 1 && other.y1 >= g.y1 - 1 && other.y2 <= g.y2 + 1) {
+        other.parentId = g.id;
+      }
+    });
+  }
+
+  function snapGroupEdgeToChildren(st, g, side, baseY1, baseY2) {
+    var gap = 8;
+    var kids = childGroups(st, g.id);
+    for (var round = 0; round < 8; round++) {
+      var changed = false;
+      kids.forEach(function (child) {
+        if (side.indexOf('n') >= 0 && g.y1 > child.y1 - 0.5 && g.y1 < child.y2 + 0.5) {
+          g.y1 = g.y1 > baseY1 ? child.y2 + gap : child.y1 - gap;
+          changed = true;
+        }
+        if (side.indexOf('s') >= 0 && g.y2 > child.y1 - 0.5 && g.y2 < child.y2 + 0.5) {
+          g.y2 = g.y2 < baseY2 ? child.y1 - gap : child.y2 + gap;
+          changed = true;
+        }
+      });
+      if (!changed) break;
+    }
+    if (g.y2 - g.y1 < 50) {
+      var cy = (g.y1 + g.y2) / 2;
+      g.y1 = cy - 25;
+      g.y2 = cy + 25;
+    }
+    // 被新边界留在外面的一级子分组提升到父级，避免出现“子组在父组外但仍是其子级”
+    kids.forEach(function (child) {
+      if (child.y1 < g.y1 - 0.5 || child.y2 > g.y2 + 0.5) child.parentId = g.parentId || null;
+    });
+  }
+
+  function noteBox(st, n) {
+    var ids = n.participants || [];
+    var xs = [];
+    ids.forEach(function (pid) {
+      var p = participantById(st, pid);
+      if (p) xs.push(p.x);
+    });
+    var width = n.w ? Math.max(120, Number(n.w)) : 200;
+    var x;
+    if (n.kind === 'left' && xs.length) {
+      x = xs[0] - width - 30;
+    } else if (n.kind === 'right' && xs.length) {
+      x = xs[0] + 30;
+    } else if (xs.length) {
+      var minX = Math.min.apply(null, xs);
+      var maxX = Math.max.apply(null, xs);
+      width = n.w ? Math.max(120, Number(n.w)) : Math.max(200, Math.min(460, maxX - minX + 120));
+      x = (minX + maxX) / 2 - width / 2;
+    } else {
+      x = 300;
+    }
+    var lines = U.wrapText(n.text || '备注', width - 24, 12.5, 500);
+    var height = n.h ? Math.max(38, Number(n.h)) : Math.max(38, lines.length * 17 + 20);
+    var anchorX = n.x != null ? Number(n.x) : x + (Number(n.dx) || 0);
+    return { x: anchorX, y: n.y, w: width, h: height, lines: lines };
+  }
+
+  function groupDepth(st, g) {
+    var depth = 0;
+    var guard = 0;
+    var cur = g;
+    while (cur && cur.parentId && guard++ < 50) {
+      var parent = (st.groups || []).find(function (x) { return x.id === cur.parentId; });
+      if (!parent) break;
+      depth++;
+      cur = parent;
+    }
+    return depth;
+  }
+
+  function allMessagesInGroup(st, g) {
+    var ids = new Set(g.msgIds || []);
+    descendantGroups(st, g).forEach(function (child) {
+      (child.msgIds || []).forEach(function (id) { ids.add(id); });
+    });
+    return (st.messages || []).filter(function (m) { return ids.has(m.id); });
+  }
+
+  function ownerOfMessage(st, id) {
+    var g = (st.groups || []).find(function (x) { return (x.msgIds || []).indexOf(id) >= 0; });
+    return g ? g.id : null;
+  }
+
+  function setMessageOwner(st, id, targetId) {
+    (st.groups || []).forEach(function (g) {
+      g.msgIds = (g.msgIds || []).filter(function (mid) { return mid !== id; });
+    });
+    if (targetId) {
+      var g = (st.groups || []).find(function (x) { return x.id === targetId; });
+      if (g) {
+        g.msgIds = g.msgIds || [];
+        g.msgIds.push(id);
+      }
+    }
+  }
+
+  function groupContainsPoint(g, x, y) {
+    return x >= g.x1 && x <= g.x2 && y >= g.y1 && y <= g.y2;
+  }
+
+  function pickGroupTarget(st, x, y, dragged, alt) {
+    var stickyId = dragged.parentId || null;
+    var sticky = stickyId ? (st.groups || []).find(function (g) { return g.id === stickyId; }) : null;
+    if (!alt && sticky && groupContainsPoint(sticky, x, y)) {
+      var nested = (st.groups || []).filter(function (g) {
+        return g.id !== dragged.id && g.parentId === sticky.id && groupContainsPoint(g, x, y);
+      });
+      if (nested.length) {
+        nested.sort(function (a, b) { return (a.x2 - a.x1) * (a.y2 - a.y1) - (b.x2 - b.x1) * (b.y2 - b.y1); });
+        return nested[0].id;
+      }
+      return sticky.id;
+    }
+    var exclude = new Set([dragged.id]);
+    descendantGroups(st, dragged).forEach(function (g) { exclude.add(g.id); });
+    var list = [];
+    (st.groups || []).forEach(function (g, index) {
+      if (exclude.has(g.id) || !groupContainsPoint(g, x, y)) return;
+      list.push({ g: g, index: index, z: Number(g.z) || 0, area: Math.max(1, (g.x2 - g.x1) * (g.y2 - g.y1)) });
+    });
+    list.sort(function (a, b) {
+      if (a.area !== b.area) return a.area - b.area;
+      if (a.z !== b.z) return b.z - a.z;
+      return b.index - a.index;
+    });
+    if (alt && list.length) {
+      list.sort(function (a, b) { return b.index - a.index; });
+    }
+    return list.length ? list[0].g.id : null;
+  }
 
   function groupPad(g) {
     var p = g.pad || {};
@@ -1152,48 +1735,71 @@
   function captureMessages(st, g) {
     var ids = [];
     (st.messages || []).forEach(function (m) {
+      var owner = ownerOfMessage(st, m.id);
+      // 先到先得：其它分组已有的消息不被抢走；只接纳无主消息和本组已有消息
+      if (owner && owner !== g.id) return;
       var a = participantById(st, m.from);
       var b = participantById(st, m.to);
       if (!a || !b) return;
-      var minX = Math.min(a.x, b.x);
-      var maxX = Math.max(a.x, b.x);
       var mh = m.from === m.to ? Math.max(18, m.h || 30) : 0;
-      if (minX >= g.x1 - 6 && maxX <= g.x2 + 6 && m.y >= g.y1 - 6 && m.y + mh <= g.y2 + 6) {
+      if (a.x >= g.x1 - 6 && a.x <= g.x2 + 6 && m.y >= g.y1 - 6 && m.y + mh <= g.y2 + 6) {
         ids.push(m.id);
       }
-    });
-    var idSet = new Set(ids);
-    (st.groups || []).forEach(function (other) {
-      if (other.id === g.id) return;
-      other.msgIds = (other.msgIds || []).filter(function (id) { return !idSet.has(id); });
     });
     g.msgIds = ids;
   }
 
   function refreshGroups(st) {
-    (st.groups || []).forEach(function (g) {
-      if (!g.manual) {
-        var inside = groupMessages(st, g);
-        if (!inside.length) return;
-        var xs = [];
-        var ys = [];
-        inside.forEach(function (m) {
-          var a = participantById(st, m.from);
-          var b = participantById(st, m.to);
-          if (a) xs.push(a.x);
-          if (b) xs.push(b.x);
-          ys.push(m.y);
-        });
-        if (!xs.length) return;
-        var p = groupPad(g);
-        g.x1 = Math.min.apply(null, xs) - p.l;
-        g.x2 = Math.max.apply(null, xs) + p.r;
-        g.y1 = Math.min.apply(null, ys) - p.t;
-        g.y2 = Math.max.apply(null, ys) + p.b;
+    var groups = st.groups || [];
+    var ordered = groups.slice().sort(function (a, b) { return groupDepth(st, b) - groupDepth(st, a); });
+    ordered.forEach(function (g) {
+      var inside = groupMessages(st, g);
+      var kids = childGroups(st, g.id);
+      if (!inside.length && !kids.length) {
+        (g.dividers || []).forEach(function (d) { d.y = U.clamp(d.y, g.y1 + 20, g.y2 - 12); });
+        return;
       }
-      (g.dividers || []).forEach(function (d) {
-        d.y = U.clamp(d.y, g.y1 + 20, g.y2 - 12);
+      var p = groupPad(g);
+      var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      inside.forEach(function (m) {
+        var a = participantById(st, m.from);
+        var b = participantById(st, m.to);
+        if (a) x1 = Math.min(x1, a.x - p.l);
+        if (b) x1 = Math.min(x1, b.x - p.l);
+        if (a) x2 = Math.max(x2, a.x + p.r);
+        if (b) x2 = Math.max(x2, b.x + p.r);
+        y1 = Math.min(y1, m.y - p.t);
+        y2 = Math.max(y2, m.y + p.b);
       });
+      kids.forEach(function (child) {
+        x1 = Math.min(x1, child.x1 - 16);
+        y1 = Math.min(y1, child.y1 - 16);
+        x2 = Math.max(x2, child.x2 + 16);
+        y2 = Math.max(y2, child.y2 + 16);
+      });
+      if (!isFinite(x1)) return;
+      var want = { x1: x1, y1: y1, x2: x2, y2: y2 };
+      if (want.y2 - want.y1 < 60) {
+        var cy = (want.y1 + want.y2) / 2;
+        want.y1 = cy - 30;
+        want.y2 = cy + 30;
+      }
+      if (g.manual) {
+        want.x1 = Math.min(want.x1, g.x1);
+        want.y1 = Math.min(want.y1, g.y1);
+        want.x2 = Math.max(want.x2, g.x2);
+        want.y2 = Math.max(want.y2, g.y2);
+      }
+      if (g.pinX) {
+        g.y1 = Math.round(want.y1);
+        g.y2 = Math.round(want.y2);
+      } else {
+        g.x1 = Math.round(want.x1);
+        g.y1 = Math.round(want.y1);
+        g.x2 = Math.round(want.x2);
+        g.y2 = Math.round(want.y2);
+      }
+      (g.dividers || []).forEach(function (d) { d.y = U.clamp(d.y, g.y1 + 20, g.y2 - 12); });
     });
   }
 
@@ -1296,11 +1902,18 @@
         g.msgIds = (g.msgIds || []).filter(function (mid) { return mid !== id; });
       });
     } else if (kind === 'group') {
+      var doomed = (st.groups || []).find(function (g) { return g.id === id; });
+      var promoteTo = doomed ? (doomed.parentId || null) : null;
+      (st.groups || []).forEach(function (g) { if (g.parentId === id) g.parentId = promoteTo; });
       st.groups = st.groups.filter(function (g) { return g.id !== id; });
     } else if (kind === 'divider') {
       (st.groups || []).forEach(function (g) {
         g.dividers = (g.dividers || []).filter(function (d) { return d.id !== id; });
       });
+    } else if (kind === 'note') {
+      st.notes = (st.notes || []).filter(function (n) { return n.id !== id; });
+    } else if (kind === 'rect') {
+      st.rects = (st.rects || []).filter(function (r) { return r.id !== id; });
     }
     refreshGroups(st);
   }
@@ -1335,6 +1948,17 @@
         apply: function (v) { m.text = v || global.I18n.t('消息'); }
       };
     }
+    if (kind === 'note') {
+      var note = (st.notes || []).find(function (n) { return n.id === id; });
+      if (!note) return null;
+      var nb = noteBox(st, note);
+      return {
+        box: { x: nb.x + 6, y: nb.y + 4, w: Math.max(80, nb.w - 12), h: nb.h - 8 },
+        text: note.text,
+        apply: function (v) { note.text = v || '备注'; }
+      };
+    }
+
     if (kind === 'block') {
       var blk = blockInfo(st, id);
       if (!blk) return null;
@@ -1397,6 +2021,14 @@
       return [
         { label: '新建参与者', action: function () { api.addParticipant(world); } },
         { sep: true },
+        { label: global.I18n.t('创建 %s 分组', 'alt'), action: function () { createGroupAt(world, api, null, 'alt'); } },
+        { label: global.I18n.t('创建 %s 分组', 'loop'), action: function () { createGroupAt(world, api, null, 'loop'); } },
+        { label: global.I18n.t('创建 %s 分组', 'par'), action: function () { createGroupAt(world, api, null, 'par'); } },
+        { label: global.I18n.t('创建 %s 分组', 'opt'), action: function () { createGroupAt(world, api, null, 'opt'); } },
+        { sep: true },
+        { label: '添加备注', action: function () { createNoteAt(world, api); } },
+        { label: '添加阶段框', action: function () { createRectAt(world, api); } },
+        { sep: true },
         { label: '自动排列', action: function () { api.autoLayout(); } },
         { label: '适应画布', action: function () { api.fitView(); } },
         { sep: true },
@@ -1451,6 +2083,43 @@
       ];
     }
 
+    if (kind === 'note') {
+      var note = (st.notes || []).find(function (n) { return n.id === hit.id; });
+      if (!note) return [];
+      return [
+        { label: '重命名', action: function () { setTimeout(function () { api.edit('note', note.id); }, 0); } },
+        { sep: true },
+        { label: '删除', danger: true, action: function () { api.deleteObject('note', note.id); } }
+      ];
+    }
+
+    if (kind === 'rect-bg') {
+      var rb = (st.rects || []).find(function (r) { return r.id === hit.id; });
+      if (!rb) return [];
+      var rectPalette = (U.palette() || {}).seqRectColors || [];
+      var rbItems = [];
+      for (var ri = 0; ri < 5; ri++) {
+        (function (idx) {
+          rbItems.push({
+            label: global.I18n.t('阶段色 %s', idx + 1),
+            swatch: rectPalette[idx] || RECT_EXPORT_COLORS[idx],
+            active: rectColorKey(rb) === idx,
+            action: function () {
+              api.mutate(function (state) {
+                var r = (state.rects || []).find(function (x) { return x.id === hit.id; });
+                if (!r) return;
+                r.colorKey = idx;
+                r.color = RECT_EXPORT_COLORS[idx];
+              });
+            }
+          });
+        })(ri);
+      }
+      rbItems.push({ sep: true });
+      rbItems.push({ label: '删除', danger: true, action: function () { api.deleteObject('rect', hit.id); } });
+      return rbItems;
+    }
+
     if (kind === 'block') {
       var block = blockInfo(st, hit.id);
       if (!block) return [];
@@ -1478,9 +2147,16 @@
       if (!g) return [];
       var gType = groupType(g);
       var items = [];
-      [['loop', '循环'], ['alt', '分支'], ['par', '并行']].forEach(function (pair) {
+      [['alt', '分支'], ['loop', '循环'], ['par', '并行'], ['opt', '可选']].forEach(function (pair) {
+        items.push({ label: global.I18n.t('创建 %s 分组', pair[0]), action: function () { createGroupAt(world, api, g, pair[0]); } });
+      });
+      items.push({ label: '重命名分组', action: function () { setTimeout(function () { api.edit('block', g.id); }, 0); } });
+      items.push({ label: '置于顶层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (gg) gg.z = nextGroupZ(s); }); } });
+      items.push({ label: '置于底层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (!gg) return; var zs = s.groups.filter(function (x) { return x.id !== g.id; }).map(function (x) { return Number(x.z) || 0; }); gg.z = (zs.length ? Math.min.apply(null, zs) : 0) - 1; }); } });
+      items.push({ sep: true });
+      [['loop', '循环'], ['alt', '分支'], ['par', '并行'], ['opt', '可选']].forEach(function (pair) {
         items.push({
-          label: global.I18n.t('类型：%s（%s）', pair[0], pair[1]),
+          label: global.I18n.t('类型：%s（%s）', pair[0], global.I18n.t(pair[1])),
           active: gType === pair[0],
           action: function () {
             api.mutate(function (s) {
@@ -1523,90 +2199,334 @@
   }
 
   function autoLayout(st) {
-    (st.participants || []).forEach(function (p, i) {
-      p.x = 176 + i * LANE_W;
+    var MSG_GAP = 64;
+    var GROUP_GAP = 20;
+    st.participants.forEach(function (p, i) { p.x = 176 + i * LANE_W; });
+
+    var groups = st.groups || [];
+    var notes = st.notes || [];
+    var byId = {};
+    groups.forEach(function (g) { byId[g.id] = g; });
+
+    function noteSlots(n) {
+      var b = noteBox(st, n);
+      return Math.max(1, Math.ceil((b.h + 12) / MSG_GAP));
+    }
+    function noteOwner(n) {
+      var b = noteBox(st, n);
+      var points = (n.participants || []).map(function (pid) {
+        var p = participantById(st, pid);
+        return p ? { x: p.x, y: n.y } : null;
+      }).filter(Boolean);
+      if (!points.length) points = [{ x: b.x + b.w / 2, y: b.y + b.h / 2 }];
+      var best = null;
+      groups.forEach(function (g) {
+        var hit = points.some(function (pt) {
+          return pt.x >= g.x1 && pt.x <= g.x2 && pt.y >= g.y1 && pt.y <= g.y2;
+        });
+        if (!hit) return;
+        if (!best || (g.x2 - g.x1) * (g.y2 - g.y1) < (best.x2 - best.x1) * (best.y2 - best.y1)) best = g;
+      });
+      return best ? best.id : null;
+    }
+
+    var ownerOfNote = {};
+    notes.forEach(function (n) { ownerOfNote[n.id] = noteOwner(n); });
+    var children = {};
+    groups.forEach(function (g) {
+      var pid = g.parentId || '';
+      (children[pid] = children[pid] || []).push(g);
     });
-    var ordered = sortedMessages(st);
-    ordered.forEach(function (m, i) {
-      m.y = 190 + i * 58;
+    function directMessages(g) {
+      var ids = g.msgIds || [];
+      return st.messages.filter(function (m) { return ids.indexOf(m.id) >= 0; });
+    }
+    function itemsFor(groupId) {
+      var items = [];
+      if (groupId) {
+        directMessages(byId[groupId]).forEach(function (m) { items.push({ y: m.y, msg: m }); });
+      } else {
+        st.messages.forEach(function (m) { if (!ownerOfMessage(st, m.id)) items.push({ y: m.y, msg: m }); });
+      }
+      (children[groupId || ''] || []).forEach(function (g) { items.push({ y: g.y1, group: g }); });
+      notes.forEach(function (n) {
+        if ((ownerOfNote[n.id] || '') === (groupId || '')) items.push({ y: n.y, note: n });
+      });
+      return items.sort(function (a, b) { return a.y - b.y; });
+    }
+    var itemMap = {};
+    groups.forEach(function (g) { itemMap[g.id] = itemsFor(g.id); });
+    itemMap[''] = itemsFor(null);
+
+    var dividerTargets = {};
+    groups.forEach(function (g) {
+      var ms = directMessages(g).slice().sort(function (a, b) { return a.y - b.y; });
+      (g.dividers || []).slice().sort(function (a, b) { return a.y - b.y; }).forEach(function (d) {
+        var target = null;
+        for (var mi = 0; mi < ms.length; mi++) {
+          if (ms[mi].y > d.y + 1) { target = ms[mi]; break; }
+        }
+        dividerTargets[d.id] = target ? target.id : null;
+      });
     });
-    (st.groups || []).forEach(function (g) { g.manual = false; });
-    refreshGroups(st);
-    (st.groups || []).forEach(function (g) { avoidGroupOverlap(st, g); });
+
+    var rects = st.rects || [];
+    var rectBuckets = rects.map(function () { return { msgs: [], notes: [] }; });
+    function rectIndexFor(y) {
+      var candidates = [];
+      rects.forEach(function (r, i) {
+        if (y >= r.y1 && y <= r.y2) candidates.push(i);
+      });
+      var pool = candidates.length ? candidates : rects.map(function (r, i) { return i; });
+      var best = -1;
+      var dist = Infinity;
+      pool.forEach(function (i) {
+        var r = rects[i];
+        var c = (r.y1 + r.y2) / 2;
+        var d = Math.abs(c - y);
+        if (d < dist) { dist = d; best = i; }
+      });
+      return best;
+    }
+    if (rects.length) {
+      st.messages.forEach(function (m) {
+        var ri = rectIndexFor(m.y);
+        if (ri >= 0) rectBuckets[ri].msgs.push(m);
+      });
+      (st.notes || []).forEach(function (n) {
+        var ri = rectIndexFor(n.y);
+        if (ri >= 0) rectBuckets[ri].notes.push(n);
+      });
+    }
+
+    function layoutGroupX(g) {
+      var pad = groupPad(g);
+      var x1 = Infinity, x2 = -Infinity;
+      directMessages(g).forEach(function (m) {
+        var a = participantById(st, m.from);
+        var b = participantById(st, m.to);
+        if (a) { x1 = Math.min(x1, a.x - pad.l); x2 = Math.max(x2, a.x + pad.r); }
+        if (b) { x1 = Math.min(x1, b.x - pad.l); x2 = Math.max(x2, b.x + pad.r); }
+      });
+      (children[g.id] || []).forEach(function (cg) {
+        x1 = Math.min(x1, cg.x1 - 16);
+        x2 = Math.max(x2, cg.x2 + 16);
+      });
+      notes.forEach(function (n) {
+        if (ownerOfNote[n.id] !== g.id) return;
+        var nb = noteBox(st, n);
+        x1 = Math.min(x1, nb.x - 16);
+        x2 = Math.max(x2, nb.x + nb.w + 16);
+      });
+      if (!isFinite(x1)) {
+        x1 = g.x1;
+        x2 = g.x2;
+      }
+      g.x1 = Math.round(x1);
+      g.x2 = Math.round(x2);
+    }
+
+    function layoutGroup(g, top) {
+      var pad = groupPad(g);
+      g.y1 = top;
+      var cursor = top + pad.t;
+      var lastBottom = cursor;
+      var items = itemMap[g.id] || [];
+      items.forEach(function (item) {
+        if (item.msg) {
+          item.msg.y = cursor;
+          lastBottom = cursor;
+          cursor += MSG_GAP;
+        } else if (item.note) {
+          item.note.y = cursor;
+          var nh = noteBox(st, item.note).h;
+          lastBottom = cursor + nh;
+          cursor += noteSlots(item.note) * MSG_GAP;
+        } else {
+          layoutGroup(item.group, cursor);
+          cursor = item.group.y2 + GROUP_GAP;
+          lastBottom = item.group.y2;
+        }
+      });
+      g.y2 = Math.round(Math.max(g.y1 + 80, lastBottom + pad.b));
+      layoutGroupX(g);
+      (g.dividers || []).forEach(function (d) {
+        var targetId = dividerTargets[d.id];
+        var target = targetId ? st.messages.find(function (m) { return m.id === targetId; }) : null;
+        d.y = target ? target.y - 52 : g.y2 - 24;
+      });
+    }
+
+    var rootCursor = 190;
+    (itemMap[''] || []).forEach(function (item) {
+      if (item.msg) {
+        item.msg.y = rootCursor;
+        rootCursor += MSG_GAP;
+      } else if (item.note) {
+        item.note.y = rootCursor;
+        rootCursor += noteSlots(item.note) * MSG_GAP;
+      } else {
+        layoutGroup(item.group, rootCursor);
+        rootCursor = item.group.y2 + GROUP_GAP;
+      }
+    });
+
+    groups.forEach(function (g) { g.manual = false; });
+
+    var lastBottom = -Infinity;
+    rects.forEach(function (r, i) {
+      var entry = rectBuckets[i];
+      var ys = entry.msgs.map(function (m) { return m.y; }).concat(entry.notes.map(function (n) { return n.y + (n.h || 50); }));
+      if (!ys.length) return;
+      var top = Math.min.apply(null, ys) - 28;
+      var bottom = Math.max.apply(null, ys) + 28;
+      if (isFinite(lastBottom) && top < lastBottom + 8) top = lastBottom + 8;
+      r.y1 = Math.round(top);
+      r.y2 = Math.round(Math.max(bottom, top + 80));
+      lastBottom = r.y2;
+    });
   }
 
   function mermaid(st) {
     var idMap = new Map();
     var lines = ['sequenceDiagram'];
+    if (st.autonumber !== false) lines.push('  autonumber');
     (st.participants || []).forEach(function (p, i) {
       var id = 'p' + (i + 1);
       idMap.set(p.id, id);
       lines.push('  participant ' + id + ' as ' + U.mermaidText(p.name));
     });
 
-    var groups = (st.groups || []).slice();
+    var groups = st.groups || [];
     var sorted = sortedMessages(st);
     var groupOf = new Map();
     groups.forEach(function (g) {
       (g.msgIds || []).forEach(function (mid) { groupOf.set(mid, g.id); });
     });
-
-    var blocks = [];
-    var emittedGroups = new Set();
-    sorted.forEach(function (m) {
-      var gid = groupOf.get(m.id);
-      if (!gid) {
-        blocks.push({ y: m.y, type: 'message', msg: m });
-        return;
-      }
-      if (emittedGroups.has(gid)) return;
-      emittedGroups.add(gid);
-      var g = groups.find(function (x) { return x.id === gid; });
-      var inside = sorted.filter(function (x) { return groupOf.get(x.id) === gid; });
-      blocks.push({ y: inside.length ? inside[0].y : g.y1, type: 'group', group: g, messages: inside });
+    var children = {};
+    groups.forEach(function (g) {
+      var pid = g.parentId || '';
+      (children[pid] = children[pid] || []).push(g);
     });
-    blocks.sort(function (a, b) { return a.y - b.y; });
 
-    function msgLine(m) {
+    function msgLine(m, indent) {
       var from = idMap.get(m.from);
       var to = idMap.get(m.to);
       if (!from || !to) return null;
-      return '  ' + from + (m.dashed ? '-->>' : '->>') + to + ': ' + U.mermaidText(m.text || global.I18n.t('消息'));
+      return '  '.repeat(indent) + from + (m.dashed ? '-->>' : '->>') + to + ': ' + U.mermaidText(m.text || global.I18n.t('消息'));
     }
 
-    blocks.forEach(function (block) {
-      if (block.type === 'message') {
-        var line = msgLine(block.msg);
-        if (line) lines.push(line);
-        return;
+    function noteLine(n, indent) {
+      var ps = (n.participants || []).map(function (pid) { return idMap.get(pid); }).filter(Boolean);
+      if (!ps.length) return null;
+      var where = n.kind === 'left' ? 'left of ' + ps[0] : n.kind === 'right' ? 'right of ' + ps[0] : 'over ' + ps.join(',');
+      return '  '.repeat(indent) + 'Note ' + where + ': ' + U.mermaidText(n.text || '备注');
+    }
+
+    function noteExportOwner(n) {
+      var points = (n.participants || []).map(function (pid) {
+        var p = st.participants.find(function (x) { return x.id === pid; });
+        return p ? { x: p.x, y: n.y } : null;
+      }).filter(Boolean);
+      if (!points.length) {
+        var b = noteBox(st, n);
+        points = [{ x: b.x + b.w / 2, y: b.y + b.h / 2 }];
       }
-      var g = block.group;
+      var best = null;
+      (st.groups || []).forEach(function (g) {
+        var hit = points.some(function (pt) {
+          return pt.x >= g.x1 && pt.x <= g.x2 && pt.y >= g.y1 && pt.y <= g.y2;
+        });
+        if (!hit) return;
+        if (!best || (g.x2 - g.x1) * (g.y2 - g.y1) < (best.x2 - best.x1) * (best.y2 - best.y1)) best = g;
+      });
+      return best ? best.id : null;
+    }
+
+    function emitGroup(g, indent, out) {
+      var pad = '  '.repeat(indent);
+      var legacyRect = legacyRectColor(g);
       var gType = groupType(g);
       var title = groupTitle(g);
-      lines.push('  ' + gType + (title ? ' ' + U.mermaidText(title) : ''));
-      var divs = canDivide(g) ? dividerY(g) : [];
+      if (legacyRect) out.push(pad + 'rect ' + legacyRect);
+      else out.push(pad + gType + (title ? ' ' + U.mermaidText(title) : ''));
+      var divs = !legacyRect && canDivide(g) ? dividerY(g) : [];
       var divKeyword = gType === 'par' ? 'and' : 'else';
       var di = 0;
       var pushDivider = function (d) {
         var dt = dividerTitle(d);
-        lines.push('  ' + divKeyword + (dt ? ' ' + U.mermaidText(dt) : ''));
+        out.push(pad + divKeyword + (dt ? ' ' + U.mermaidText(dt) : ''));
       };
-      block.messages.forEach(function (m) {
-        while (di < divs.length && m.y > divs[di].y) {
+      var direct = sorted.filter(function (m) { return groupOf.get(m.id) === g.id; });
+      var kids = (children[g.id] || []).slice().sort(function (a, b) { return a.y1 - b.y1; });
+      var items = [];
+      direct.forEach(function (m) { items.push({ y: m.y, msg: m }); });
+      kids.forEach(function (child) { items.push({ y: child.y1, group: child }); });
+      items.sort(function (a, b) { return a.y - b.y; });
+      items.forEach(function (item) {
+        while (di < divs.length && item.y > divs[di].y) {
           pushDivider(divs[di]);
           di++;
         }
-        var l = msgLine(m);
-        if (l) lines.push('  ' + l.trim());
+        if (item.msg) {
+          var line = msgLine(item.msg, indent + 1);
+          if (line) out.push(line);
+        } else if (item.note) {
+          var nl = noteLine(item.note, indent + 1);
+          if (nl) out.push(nl);
+        } else {
+          emitGroup(item.group, indent + 1, out);
+        }
       });
       while (di < divs.length) {
         pushDivider(divs[di]);
         di++;
       }
-      lines.push('  end');
-    });
+      out.push(pad + 'end');
+    }
 
-    return lines.join('\n');
+    var roots = (children[''] || []).slice();
+    var items = [];
+    sorted.forEach(function (m) {
+      if (!groupOf.get(m.id)) items.push({ y: m.y, msg: m });
+    });
+    roots.forEach(function (g) { items.push({ y: g.y1, group: g }); });
+    (st.notes || []).forEach(function (n) {
+      if (!noteExportOwner(n)) items.push({ y: n.y, note: n });
+    });
+    items.sort(function (a, b) { return a.y - b.y; });
+    var rects = (st.rects || []).slice().sort(function (a, b) { return a.y1 - b.y1; });
+    var openRects = [];
+    items.forEach(function (item) {
+      var endY = item.msg ? item.msg.y + (item.msg.from === item.msg.to ? Math.max(18, item.msg.h || 30) : 0)
+        : item.note ? item.note.y + 50
+        : item.group.y2;
+      openRects.slice().forEach(function (r) {
+        if (r.y2 < item.y - 0.5) {
+          lines.push('  end');
+          openRects.splice(openRects.indexOf(r), 1);
+        }
+      });
+      rects.forEach(function (r) {
+        if (openRects.indexOf(r) >= 0) return;
+        if (r.y1 <= item.y + 0.5 && r.y2 >= endY - 0.5) {
+          lines.push('  rect ' + rectExportColor(r));
+          openRects.push(r);
+        }
+      });
+      if (item.msg) {
+        var line = msgLine(item.msg, 1);
+        if (line) lines.push(line);
+      } else if (item.note) {
+        var nl = noteLine(item.note, 1);
+        if (nl) lines.push(nl);
+      } else {
+        emitGroup(item.group, 1, lines);
+      }
+    });
+    while (openRects.length) { lines.push('  end'); openRects.pop(); }
+
+    return lines.join(String.fromCharCode(10));
   }
 
   function createDefault() {
@@ -1641,13 +2561,16 @@
           msgIds: ['sm-3', 'sm-4', 'sm-5']
         }
       ],
+      notes: [],
+      rects: [],
+      autonumber: true,
       bottomExtra: 0,
       view: { x: 0, y: 0, k: 1 }
     };
   }
 
   function createEmpty() {
-    return { participants: [], messages: [], groups: [], bottomExtra: 0, view: { x: 0, y: 0, k: 1 } };
+    return { participants: [], messages: [], groups: [], notes: [], rects: [], autonumber: true, bottomExtra: 0, view: { x: 0, y: 0, k: 1 } };
   }
 
   global.Charts = global.Charts || {};
@@ -1667,6 +2590,9 @@
     render: render,
     pointerDown: pointerDown,
     contextMenu: contextMenu,
+    createGroupAt: createGroupAt,
+    createNoteAt: createNoteAt,
+    createRectAt: createRectAt,
     editor: editor,
     remove: remove,
     autoLayout: autoLayout,

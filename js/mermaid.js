@@ -49,12 +49,43 @@
       participants: [],
       messages: [],
       groups: [],
+      notes: [],
+      rects: [],
       view: { x: 0, y: 0, k: 1 }
     };
     var idMap = new Map();
     var nameMap = new Map();
     var stack = [];
     var msgCount = 0;
+    var autonumber = true;
+    var rectBlocks = [];
+    var MSG_GAP = 64;
+    function noteWidth(n) {
+      var xs = (n.participants || []).map(function (pid) {
+        var p = st.participants.find(function (x) { return x.id === pid; });
+        return p ? p.x : null;
+      }).filter(function (x) { return x != null; });
+      return n.kind === 'over' ? (xs.length > 1 ? Math.max(260, Math.max.apply(null, xs) - Math.min.apply(null, xs) + 160) : 220) : 210;
+    }
+
+    function noteHeight(n) {
+      var width = noteWidth(n);
+      var lines = U.wrapText(n.text || '备注', width - 24, 12.5, 500);
+      return Math.max(38, lines.length * 17 + 20);
+    }
+
+    function noteSlots(n) {
+      return Math.max(1, Math.ceil((noteHeight(n) + 12) / MSG_GAP));
+    }
+
+
+
+    function nearestGroup() {
+      for (var si = stack.length - 1; si >= 0; si--) {
+        if (stack[si].type !== 'box' && stack[si].type !== 'rect-bg') return stack[si];
+      }
+      return null;
+    }
 
     function ensureParticipant(token, display) {
       token = String(token || '').trim();
@@ -86,6 +117,7 @@
       var line = raw.trim();
       if (!line) continue;
       if (/^%%/.test(line)) continue;
+      if (/^autonumber\b/i.test(line)) { autonumber = true; continue; }
 
       var decl = line.match(/^(?:participant|actor)\s+([^\s]+)(?:\s+as\s+(.+))?$/i);
       if (decl) {
@@ -95,12 +127,28 @@
 
       var open = line.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/i);
       if (open) {
-        stack.push({
-          type: open[1].toLowerCase(),
-          label: (open[2] || '').trim(),
-          start: st.messages.length,
-          dividers: []
-        });
+        var openType = open[1].toLowerCase();
+        if (openType === 'rect') {
+          stack.push({
+            id: U.uid('rect'),
+            type: 'rect-bg',
+            color: (open[2] || '').trim(),
+            startMsg: st.messages.length,
+            startNote: st.notes.length
+          });
+        } else {
+          var parentBlock = nearestGroup();
+          stack.push({
+            id: U.uid('g'),
+            parentId: parentBlock ? parentBlock.id : null,
+            type: openType,
+            label: (open[2] || '').trim(),
+            start: st.messages.length,
+            noteStart: st.notes.length,
+            msgIds: [],
+            dividers: []
+          });
+        }
         continue;
       }
       if (/^box\b/i.test(line)) {
@@ -117,37 +165,78 @@
       }
       if (/^end\s*$/i.test(line)) {
         var block = stack.pop();
+        if (block && block.type === 'rect-bg') {
+          block.endMsg = st.messages.length;
+          block.endNote = st.notes.length;
+          rectBlocks.push(block);
+          continue;
+        }
         if (block && block.type !== 'box') {
-          var ids = st.messages.slice(block.start).map(function (m) { return m.id; });
-          if (ids.length) {
+          var ids = (block.msgIds || []).slice();
+          if (ids.length || st.groups.some(function (g) { return g.parentId === block.id; })) {
             var label = block.label || '';
             var gType = block.type;
-            if (gType === 'opt' || gType === 'critical' || gType === 'break' || gType === 'rect') gType = 'alt';
-            if (['loop', 'alt', 'par'].indexOf(gType) < 0) gType = 'alt';
+            if (gType === 'critical' || gType === 'break') gType = 'alt';
+            if (['loop', 'alt', 'par', 'opt'].indexOf(gType) < 0) gType = 'alt';
             var dividers = [];
             if ((gType === 'alt' || gType === 'par') && block.dividers.length) {
               block.dividers.forEach(function (dv) {
                 var y;
-                if (dv.at < st.messages.length) y = st.messages[dv.at].y - 32;
+                if (dv.at < st.messages.length) y = st.messages[dv.at].y - 52;
                 else if (st.messages.length) y = st.messages[st.messages.length - 1].y + 52;
                 else y = 240;
                 dividers.push({ id: U.uid('div'), y: y, text: dv.text || '' });
               });
             }
             st.groups.push({
-              id: U.uid('g'),
+              id: block.id,
+              parentId: block.parentId || null,
+              z: st.groups.length,
               text: label,
               type: gType,
               x1: 0,
               y1: 0,
               x2: 0,
               y2: 0,
-              pad: { l: 100, r: 100, t: 34, b: 38 },
+              pad: { l: 100, r: 100, t: 54, b: 42 },
               dividers: dividers,
               msgIds: ids
             });
+            var blockMsgs = st.messages.slice(block.start || 0);
+            var blockNotes = st.notes.slice(block.noteStart || 0);
+            var blockMaxBottom = 0;
+            blockMsgs.forEach(function (bm) { blockMaxBottom = Math.max(blockMaxBottom, bm.y); });
+            blockNotes.forEach(function (bn) { blockMaxBottom = Math.max(blockMaxBottom, bn.y + (bn.h || 54)); });
+            if (blockMaxBottom) {
+              var nextY = blockMaxBottom + 42 + 18 + 54;
+              msgCount = Math.max(msgCount, Math.ceil((nextY - 190) / MSG_GAP));
+            }
           }
         }
+        continue;
+      }
+      var noteMatch = line.match(/^Note\s+(over|left of|right of)\s+([^:]+):\s*(.*)$/i);
+      if (noteMatch) {
+        var noteKind = noteMatch[1].toLowerCase();
+        var noteIds = noteMatch[2].split(',').map(function (token) {
+          token = token.trim();
+          var p = ensureParticipant(token, null);
+          return p ? p.id : null;
+        }).filter(Boolean);
+        var noteFrame = nearestGroup();
+        var noteObj = {
+          id: U.uid('note'),
+          kind: noteKind === 'left of' ? 'left' : noteKind === 'right of' ? 'right' : 'over',
+          participants: noteIds,
+          text: (noteMatch[3] || '').trim(),
+          y: 190 + msgCount * MSG_GAP,
+          groupId: null,
+          layoutGroupId: noteFrame ? noteFrame.id : null
+        };
+        noteObj.w = noteWidth(noteObj);
+        noteObj.h = noteHeight(noteObj);
+        st.notes.push(noteObj);
+        msgCount += noteSlots(st.notes[st.notes.length - 1]);
         continue;
       }
       if (/^(autonumber|title|accTitle|accDescr|activate|deactivate|destroy|note)\b/i.test(line)) {
@@ -161,11 +250,14 @@
         var to = ensureParticipant(msg[3].trim(), null);
         if (!from || !to) continue;
         var dashed = msg[2].indexOf('--') === 0;
+        var newMsgId = U.uid('m');
+        var ownerBlock = nearestGroup();
+        if (ownerBlock) ownerBlock.msgIds.push(newMsgId);
         st.messages.push({
-          id: U.uid('m'),
+          id: newMsgId,
           from: from.id,
           to: to.id,
-          y: 190 + msgCount * 56,
+          y: 190 + msgCount * MSG_GAP,
           text: (msg[4] || '').trim() || '消息',
           dashed: dashed
         });
@@ -185,27 +277,95 @@
       p.x = 176 + idx * 210;
     });
 
+    var byParent = {};
     st.groups.forEach(function (g) {
-      var inside = st.messages.filter(function (m) { return g.msgIds.indexOf(m.id) >= 0; });
-      if (!inside.length) return;
-      var xs = [];
+      var pid = g.parentId || '';
+      (byParent[pid] = byParent[pid] || []).push(g);
+    });
+
+    function layoutGroup(g) {
+      var kids = byParent[g.id] || [];
+      kids.forEach(layoutGroup);
+      var inside = st.messages.filter(function (m) { return (g.msgIds || []).indexOf(m.id) >= 0; });
+      var pad = g.pad || { l: 100, r: 100, t: 34, b: 38 };
+      var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
       inside.forEach(function (m) {
         var a = st.participants.find(function (p) { return p.id === m.from; });
         var b = st.participants.find(function (p) { return p.id === m.to; });
-        if (a) xs.push(a.x);
-        if (b) xs.push(b.x);
+        if (a) { x1 = Math.min(x1, a.x - pad.l); x2 = Math.max(x2, a.x + pad.r); }
+        if (b) { x1 = Math.min(x1, b.x - pad.l); x2 = Math.max(x2, b.x + pad.r); }
+        y1 = Math.min(y1, m.y - pad.t);
+        y2 = Math.max(y2, m.y + pad.b);
       });
-      var ys = inside.map(function (m) { return m.y; });
-      var pad = g.pad || { l: 100, r: 100, t: 34, b: 38 };
-      g.x1 = Math.min.apply(null, xs) - pad.l;
-      g.x2 = Math.max.apply(null, xs) + pad.r;
-      g.y1 = Math.min.apply(null, ys) - pad.t;
-      g.y2 = Math.max.apply(null, ys) + pad.b;
+      kids.forEach(function (child) {
+        x1 = Math.min(x1, child.x1 - 16);
+        y1 = Math.min(y1, child.y1 - 16);
+        x2 = Math.max(x2, child.x2 + 16);
+        y2 = Math.max(y2, child.y2 + 16);
+      });
+      (st.notes || []).forEach(function (n) {
+        if ((n.layoutGroupId || null) !== g.id) return;
+        var w = n.w || noteWidth(n);
+        var h = n.h || noteHeight(n);
+        var xs = (n.participants || []).map(function (pid) {
+          var p = st.participants.find(function (x) { return x.id === pid; });
+          return p ? p.x : null;
+        }).filter(function (x) { return x != null; });
+        var nx1 = xs.length ? Math.min.apply(null, xs) - 40 : 200;
+        if (n.kind === 'right' && xs.length) nx1 = xs[0] + 30;
+        var nx2 = nx1 + w;
+        x1 = Math.min(x1, nx1);
+        x2 = Math.max(x2, nx2);
+        y1 = Math.min(y1, n.y - 54);
+        y2 = Math.max(y2, n.y + h + 12);
+      });
+      if (!isFinite(x1)) return;
+      g.x1 = Math.round(x1);
+      g.y1 = Math.round(y1);
+      g.x2 = Math.round(x2);
+      g.y2 = Math.round(y2);
       (g.dividers || []).forEach(function (d) {
         d.y = Math.min(Math.max(d.y, g.y1 + 20), g.y2 - 12);
       });
+    }
+
+    (byParent[''] || []).forEach(layoutGroup);
+
+    rectBlocks.forEach(function (block) {
+      var msgs = st.messages.slice(block.startMsg, block.endMsg);
+      var notes = st.notes.slice(block.startNote, block.endNote);
+      var ys = msgs.map(function (m) { return m.y; }).concat(notes.map(function (n) { return n.y; }));
+      var ps = [];
+      msgs.forEach(function (m) {
+        var a = st.participants.find(function (p) { return p.id === m.from; });
+        var b = st.participants.find(function (p) { return p.id === m.to; });
+        if (a) ps.push(a.x);
+        if (b) ps.push(b.x);
+      });
+      notes.forEach(function (n) {
+        (n.participants || []).forEach(function (pid) {
+          var p = st.participants.find(function (x) { return x.id === pid; });
+          if (p) ps.push(p.x);
+        });
+      });
+      var minX = ps.length ? Math.min.apply(null, ps) : 76;
+      var maxX = ps.length ? Math.max.apply(null, ps) : 900;
+      var minY = ys.length ? Math.min.apply(null, ys) : 190 + block.startMsg * 56;
+      var maxY = ys.length ? Math.max.apply(null, ys) : minY + 120;
+      st.rects.push({
+        id: block.id,
+        colorKey: st.rects.length % 5,
+        color: block.color || 'rgb(245,248,255)',
+        x1: Math.round(minX - 80),
+        y1: Math.round(minY - 40),
+        x2: Math.round(maxX + 80),
+        y2: Math.round(maxY + 80)
+      });
     });
 
+    st.autonumber = autonumber;
+    st.notes = st.notes || [];
+    st.rects = st.rects || [];
     return st;
   }
 

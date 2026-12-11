@@ -61,6 +61,10 @@
     id: 'framework',
     name: '框架图',
     generic: true,
+    containerKinds: { layer: true },
+    modulesRequireContainer: true,
+    containerPadding: { l: 40, r: 40, t: 56, b: 28 },
+    containerMin: { w: 360, h: 150 },
 
     nodeKinds: {
       layer: {
@@ -150,7 +154,6 @@
     createMenu: function (st, world) {
       return [
         { label: '新建层', action: function () { App.addNode('layer', world); } },
-        { label: '新建模块', action: function () { App.addNode('module', world); } },
         { sep: true },
         { label: '自动排列', action: function () { App.autoLayout(); } },
         { label: '适应画布', action: function () { App.fitView(); } },
@@ -163,9 +166,15 @@
       var items = [];
       if (item.kind === 'layer') {
         items.push({
+          label: '新建子层',
+          action: function () {
+            App.addNode('layer', { x: item.x + 40, y: item.y + 30 }, { containerId: item.id });
+          }
+        });
+        items.push({
           label: '在本层添加模块',
           action: function () {
-            App.addNode('module', { x: item.x, y: item.y });
+            App.addNode('module', { x: item.x, y: item.y + 20 }, { containerId: item.id });
             App.toast('已在该层内添加模块，可拖动到合适位置');
           }
         });
@@ -203,80 +212,98 @@
         placeModules(modules, 700, 220, 4, 220, 110);
         return;
       }
-
-      layers.sort(function (a, b) { return a.y - b.y; });
-
-      // 1) 先按移动前的位置确定模块归属，避免容器移动后重新按坐标匹配而错配
-      var owner = new Map();
-      layers.forEach(function (layer) {
-        modules.forEach(function (m) {
-          if (owner.has(m.id)) return;
-          if (m.x >= layer.x - layer.w / 2 - 4 && m.x <= layer.x + layer.w / 2 + 4 &&
-            m.y >= layer.y - layer.h / 2 - 4 && m.y <= layer.y + layer.h / 2 + 4) {
-            owner.set(m.id, layer.id);
+      function childrenOf(id) {
+        return st.nodes.filter(function (n) { return (n.containerId || null) === id; });
+      }
+      function shiftSubtree(layer, dx, dy) {
+        layer.x += dx;
+        layer.y += dy;
+        childrenOf(layer.id).forEach(function (c) {
+          if (c.kind === 'layer') shiftSubtree(c, dx, dy);
+          else { c.x += dx; c.y += dy; }
+        });
+      }
+      function layoutLayer(layer) {
+        var kids = childrenOf(layer.id).filter(function (n) { return n.kind === 'layer'; });
+        kids.sort(function (a, b) { return a.y - b.y; });
+        kids.forEach(layoutLayer);
+        var mods = childrenOf(layer.id).filter(function (n) { return n.kind === 'module'; });
+        mods.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+        var metrics = contentMetrics(layer, mods);
+        var startY = layer.y - layer.h / 2 + HEAD_H + MODULE_H / 2;
+        placeModules(mods, layer.x, startY, metrics.perRow, metrics.colW, ROW_H);
+        var bottom = startY + Math.max(0, metrics.rows - 1) * ROW_H + MODULE_H / 2;
+        kids.forEach(function (kid) {
+          var targetX = layer.x;
+          var targetY = bottom + LAYER_GAP / 2 + kid.h / 2;
+          shiftSubtree(kid, targetX - kid.x, targetY - kid.y);
+          bottom = kid.y + kid.h / 2;
+        });
+        var box = null;
+        mods.concat(kids).forEach(function (n) {
+          var b = { x1: n.x - n.w / 2, y1: n.y - n.h / 2, x2: n.x + n.w / 2, y2: n.y + n.h / 2 };
+          if (!box) box = b;
+          else {
+            box.x1 = Math.min(box.x1, b.x1); box.y1 = Math.min(box.y1, b.y1);
+            box.x2 = Math.max(box.x2, b.x2); box.y2 = Math.max(box.y2, b.y2);
           }
         });
-      });
-
-      // 2) 容器按内部模块数量扩容，保证模块不会溢出容器
-      layers.forEach(function (layer) {
-        var inside = modules.filter(function (m) { return owner.get(m.id) === layer.id; });
-        var metrics = contentMetrics(layer, inside);
-        layer.w = Math.max(layer.w, MIN_LAYER_W, metrics.needW);
-        layer.h = Math.max(layer.h, MIN_LAYER_H, metrics.needH);
-      });
-
-      // 3) 统一水平中心并自上而下依次堆叠，逐层累加自身高度
+        if (!box) return;
+        var x1 = Math.min(layer.x - layer.w / 2, box.x1 - 40);
+        var x2 = Math.max(layer.x + layer.w / 2, box.x2 + 40);
+        var y1 = Math.min(layer.y - layer.h / 2, box.y1 - HEAD_H);
+        var y2 = Math.max(layer.y + layer.h / 2, box.y2 + 28);
+        layer.x = U.snap((x1 + x2) / 2, 2);
+        layer.y = U.snap((y1 + y2) / 2, 2);
+        layer.w = Math.max(MIN_LAYER_W, Math.round(x2 - x1));
+        layer.h = Math.max(MIN_LAYER_H, Math.round(y2 - y1));
+      }
+      var roots = layers.filter(function (n) { return !n.containerId; });
+      roots.sort(function (a, b) { return a.y - b.y; });
+      roots.forEach(layoutLayer);
       var cx = 0;
-      layers.forEach(function (layer) { cx += layer.x; });
-      cx = cx / layers.length;
-      var top = layers[0].y - layers[0].h / 2;
-      layers.forEach(function (layer) {
-        layer.x = U.snap(cx, 2);
-        layer.y = U.snap(top + layer.h / 2, 2);
+      roots.forEach(function (layer) { cx += layer.x; });
+      cx = roots.length ? cx / roots.length : 700;
+      var top = roots.length ? roots[0].y - roots[0].h / 2 : 120;
+      roots.forEach(function (layer) {
+        shiftSubtree(layer, U.snap(cx, 2) - layer.x, U.snap(top + layer.h / 2, 2) - layer.y);
         top += layer.h + LAYER_GAP;
       });
-
-      // 4) 模块在所属容器内按行排列，保持原有左右顺序
-      layers.forEach(function (layer) {
-        var inside = modules.filter(function (m) { return owner.get(m.id) === layer.id; });
-        inside.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
-        var metrics = contentMetrics(layer, inside);
-        placeModules(inside, layer.x, layer.y - layer.h / 2 + HEAD_H + MODULE_H / 2, metrics.perRow, metrics.colW, ROW_H);
-      });
-
-      // 5) 不属于任何容器的模块排到所有容器下方，避免与容器或其它模块重叠
-      var last = layers[layers.length - 1];
-      var rest = modules.filter(function (m) { return !owner.has(m.id); });
-      placeModules(rest, cx, last.y + last.h / 2 + 90, 4, 220, 110);
+      var rest = modules.filter(function (m) { return !m.containerId; });
+      placeModules(rest, cx, top + 60, 4, 220, 110);
     },
-
     mermaid: function (st) {
       var ids = new Map();
       var modules = st.nodes.filter(function (n) { return n.kind === 'module'; });
       modules.forEach(function (n, i) { ids.set(n.id, 'n' + (i + 1)); });
+      var layers = st.nodes.filter(function (n) { return n.kind === 'layer'; });
+      layers.forEach(function (n, i) { ids.set(n.id, 'L' + (i + 1)); });
 
       var lines = ['flowchart TB'];
-      var layers = st.nodes.filter(function (n) { return n.kind === 'layer'; });
-      layers.sort(function (a, b) { return a.y - b.y; });
-      layers.forEach(function (layer, li) {
-        var inside = modules.filter(function (m) {
-          return m.x >= layer.x - layer.w / 2 - 4 && m.x <= layer.x + layer.w / 2 + 4 &&
-            m.y >= layer.y - layer.h / 2 - 4 && m.y <= layer.y + layer.h / 2 + 4;
-        });
-        lines.push('  subgraph L' + (li + 1) + '["' + U.mermaidText(layer.text) + '"]');
-        inside.forEach(function (m) {
-          lines.push('    ' + ids.get(m.id) + '["' + U.mermaidText(m.text) + '"]');
-        });
-        lines.push('  end');
+      var children = {};
+      st.nodes.forEach(function (n) {
+        var pid = n.containerId || '';
+        (children[pid] = children[pid] || []).push(n);
       });
-      modules.forEach(function (m) {
-        if (layers.some(function (layer) {
-          return m.x >= layer.x - layer.w / 2 - 4 && m.x <= layer.x + layer.w / 2 + 4 &&
-            m.y >= layer.y - layer.h / 2 - 4 && m.y <= layer.y + layer.h / 2 + 4;
-        })) return;
-        lines.push('  ' + ids.get(m.id) + '["' + U.mermaidText(m.text) + '"]');
-      });
+
+      function emitLayer(layer, indent) {
+        var pad = '  '.repeat(indent);
+        lines.push(pad + 'subgraph ' + ids.get(layer.id) + '["' + U.mermaidText(layer.text) + '"]');
+        (children[layer.id] || []).sort(function (a, b) {
+          if (a.kind !== b.kind) return a.kind === 'layer' ? -1 : 1;
+          return a.y - b.y || a.x - b.x;
+        }).forEach(function (child) {
+          if (child.kind === 'layer') emitLayer(child, indent + 1);
+          else if (child.kind === 'module') lines.push('  '.repeat(indent + 1) + ids.get(child.id) + '["' + U.mermaidText(child.text) + '"]');
+        });
+        lines.push(pad + 'end');
+      }
+
+      (children[''] || []).filter(function (n) { return n.kind === 'layer'; })
+        .sort(function (a, b) { return a.y - b.y; })
+        .forEach(function (layer) { emitLayer(layer, 1); });
+      (children[''] || []).filter(function (n) { return n.kind === 'module'; })
+        .forEach(function (m) { lines.push('  ' + ids.get(m.id) + '["' + U.mermaidText(m.text) + '"]'); });
 
       st.edges.forEach(function (e) {
         var from = ids.get(e.from);
@@ -289,7 +316,7 @@
           lines.push('  ' + from + (text ? ' -->|' + text + '| ' : ' --> ') + to);
         }
       });
-      return lines.join('\n');
+      return lines.join(String.fromCharCode(10));
     }
   };
 

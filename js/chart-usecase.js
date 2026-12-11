@@ -22,6 +22,10 @@
     id: 'usecase',
     name: '用例图',
     generic: true,
+    containerKinds: { boundary: true },
+    usecaseRequiresBoundary: true,
+    containerPadding: { l: 44, r: 44, t: 52, b: 32 },
+    containerMin: { w: 300, h: 180 },
 
     nodeKinds: {
       actor: {
@@ -117,7 +121,6 @@
     createMenu: function (st, world) {
       return [
         { label: '新建参与者', action: function () { App.addNode('actor', world); } },
-        { label: '新建用例', action: function () { App.addNode('usecase', world); } },
         { label: '新建系统边界', action: function () { App.addNode('boundary', world); } },
         { sep: true },
         { label: '自动排列', action: function () { App.autoLayout(); } },
@@ -128,9 +131,24 @@
     },
 
     nodeMenu: function (st, item) {
-      return [
-        { label: '删除', danger: true, action: function () { App.deleteObject('node', item.id); } }
-      ];
+      var items = [];
+      if (item.kind === 'boundary') {
+        items.push({
+          label: '在本边界新建用例',
+          action: function () {
+            App.addNode('usecase', { x: item.x, y: item.y + 20 }, { containerId: item.id });
+          }
+        });
+        items.push({
+          label: '新建子边界',
+          action: function () {
+            App.addNode('boundary', { x: item.x + 30, y: item.y + 20 }, { containerId: item.id });
+          }
+        });
+        items.push({ sep: true });
+      }
+      items.push({ label: '删除', danger: true, action: function () { App.deleteObject('node', item.id); } });
+      return items;
     },
 
     edgeMenu: function (st, item) {
@@ -155,43 +173,129 @@
 
     autoLayout: function (st) {
       if (!st.nodes.length) return;
-      var boundary = null;
-      var actors = [];
-      var usecases = [];
-      st.nodes.forEach(function (n) {
-        if (n.kind === 'boundary') boundary = n;
-        else if (n.kind === 'actor') actors.push(n);
-        else usecases.push(n);
-      });
+      var PAD_X = 70;
+      var TOP_PAD = 78;
+      var BOTTOM_PAD = 36;
+      var COL_W = 220;
+      var ROW_H = 122;
+      var GAP = 40;
 
-      if (boundary) {
-        boundary.w = Math.max(boundary.w, 640);
-        boundary.h = Math.max(boundary.h, 360);
-        if (!boundary.x) boundary.x = 700;
-        if (!boundary.y) boundary.y = 400;
+      function childrenOf(id, kind) {
+        return st.nodes.filter(function (n) {
+          return (n.containerId || null) === (id || null) && n.kind === kind;
+        });
+      }
+      function shiftSubtree(b, dx, dy) {
+        b.x += dx;
+        b.y += dy;
+        childrenOf(b.id, 'boundary').forEach(function (c) { shiftSubtree(c, dx, dy); });
+        childrenOf(b.id, 'usecase').forEach(function (u) { u.x += dx; u.y += dy; });
       }
 
-      var areaX1 = boundary ? boundary.x - boundary.w / 2 + 70 : 480;
-      var areaX2 = boundary ? boundary.x + boundary.w / 2 - 70 : 1040;
-      var startY = boundary ? boundary.y - boundary.h / 2 + 80 : 220;
-      var cols = Math.max(2, Math.floor((areaX2 - areaX1) / 230));
-      usecases.forEach(function (n, i) {
-        var row = Math.floor(i / cols);
-        var col = i % cols;
-        n.x = U.snap(areaX1 + col * 230 + 80, 2);
-        n.y = U.snap(startY + row * 130, 2);
+      var roots = st.nodes.filter(function (n) { return n.kind === 'boundary' && !n.containerId; });
+      if (!roots.length) {
+        roots = st.nodes.filter(function (n) { return n.kind === 'boundary'; });
+      }
+
+      function layoutBoundary(b) {
+        var kids = childrenOf(b.id, 'boundary').slice().sort(function (a, c) { return a.y - c.y || a.x - c.x; });
+        kids.forEach(layoutBoundary);
+
+        var usecases = childrenOf(b.id, 'usecase').slice().sort(function (a, c) { return a.y - c.y || a.x - c.x; });
+        var top = b.y - b.h / 2;
+        var left = b.x - b.w / 2;
+        var innerW = Math.max(320, b.w - 2 * PAD_X);
+        var cols = Math.max(2, Math.floor(innerW / COL_W));
+        var usedCols = Math.min(cols, Math.max(1, usecases.length));
+        var startX = b.x - (usedCols - 1) * COL_W / 2;
+        var startY = top + TOP_PAD;
+        usecases.forEach(function (n, i) {
+          n.x = U.snap(startX + (i % cols) * COL_W, 2);
+          n.y = U.snap(startY + Math.floor(i / cols) * ROW_H, 2);
+        });
+
+        var bottom = Math.max(top + 130, startY + Math.max(0, Math.ceil(usecases.length / Math.max(1, cols)) - 1) * ROW_H + 58);
+        kids.forEach(function (kid) {
+          var targetX = b.x;
+          var targetY = bottom + GAP + kid.h / 2;
+          shiftSubtree(kid, targetX - kid.x, targetY - kid.y);
+          bottom = Math.max(bottom, targetY + kid.h / 2);
+        });
+
+        var contentLeft = Infinity;
+        var contentRight = -Infinity;
+        var contentBottom = bottom;
+        usecases.forEach(function (n) {
+          contentLeft = Math.min(contentLeft, n.x - n.w / 2);
+          contentRight = Math.max(contentRight, n.x + n.w / 2);
+          contentBottom = Math.max(contentBottom, n.y + n.h / 2);
+        });
+        kids.forEach(function (kid) {
+          contentLeft = Math.min(contentLeft, kid.x - kid.w / 2);
+          contentRight = Math.max(contentRight, kid.x + kid.w / 2);
+          contentBottom = Math.max(contentBottom, kid.y + kid.h / 2);
+        });
+
+        var oldLeft = b.x - b.w / 2;
+        var oldRight = b.x + b.w / 2;
+        var newLeft = oldLeft;
+        var newRight = oldRight;
+        if (isFinite(contentLeft)) {
+          newLeft = Math.min(oldLeft, contentLeft - 28);
+          newRight = Math.max(oldRight, contentRight + 28);
+        }
+        var newTop = top;
+        var newW = Math.max(360, newRight - newLeft);
+        var newH = Math.max(220, b.h || 0, contentBottom - newTop + BOTTOM_PAD);
+        b.w = Math.round(newW);
+        b.h = Math.round(newH);
+        b.x = U.snap(newLeft + b.w / 2, 2);
+        b.y = U.snap(newTop + b.h / 2, 2);
+        b.sizing = 'manual';
+      }
+
+      roots.forEach(function (r, i) {
+        if (!r.w) r.w = 640;
+        if (!r.h) r.h = 360;
+        if (!r.x) r.x = 700 + i * 820;
+        if (!r.y) r.y = 400;
+        layoutBoundary(r);
       });
 
-      var leftActors = actors.filter(function (n) { return !boundary || n.x < boundary.x; });
-      var rightActors = actors.filter(function (n) { return boundary && n.x >= boundary.x; });
-      var place = function (arr, x) {
-        arr.forEach(function (n, i) {
-          n.x = U.snap(x, 2);
-          n.y = U.snap((boundary ? boundary.y : 380) + (i - (arr.length - 1) / 2) * 150, 2);
+      var actors = st.nodes.filter(function (n) { return n.kind === 'actor'; });
+      if (roots.length) {
+        var minLeft = Infinity;
+        var maxRight = -Infinity;
+        var centerY = 0;
+        roots.forEach(function (r) {
+          minLeft = Math.min(minLeft, r.x - r.w / 2);
+          maxRight = Math.max(maxRight, r.x + r.w / 2);
+          centerY += r.y;
         });
-      };
-      place(leftActors, boundary ? boundary.x - boundary.w / 2 - 140 : 200);
-      place(rightActors, boundary ? boundary.x + boundary.w / 2 + 140 : 1180);
+        centerY /= roots.length;
+        var midX = (minLeft + maxRight) / 2;
+        var leftActors = actors.filter(function (a) { return a.x < midX; });
+        var rightActors = actors.filter(function (a) { return leftActors.indexOf(a) < 0; });
+        function placeActors(list, x) {
+          list.forEach(function (a, i) {
+            a.containerId = null;
+            a.x = U.snap(x, 2);
+            a.y = U.snap(centerY + (i - (list.length - 1) / 2) * 150, 2);
+          });
+        }
+        placeActors(leftActors, minLeft - 140);
+        placeActors(rightActors, maxRight + 140);
+      } else {
+        actors.forEach(function (a, i) {
+          a.containerId = null;
+          a.x = U.snap(200 + (i % 2) * 900, 2);
+          a.y = U.snap(220 + Math.floor(i / 2) * 160, 2);
+        });
+        st.nodes.filter(function (n) { return n.kind === 'usecase' && !n.containerId; }).forEach(function (n, i) {
+          n.x = U.snap(480 + (i % 3) * 230, 2);
+          n.y = U.snap(220 + Math.floor(i / 3) * 130, 2);
+        });
+      }
     },
 
     mermaid: function (st) {

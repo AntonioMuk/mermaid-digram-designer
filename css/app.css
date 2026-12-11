@@ -239,6 +239,7 @@ button { font-family: inherit; }
 }
 
 .create-btn:active { transform: translateY(1px); }
+.create-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .create-btn .plus {
   width: 14px;
   height: 14px;
@@ -955,6 +956,14 @@ html[data-theme="dark"] .pagebar { background: rgba(15, 22, 33, 0.88); }
   color: var(--muted);
 }
 .context-menu .menu-icon svg { width: 16px; height: 16px; }
+.context-menu .menu-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  margin-right: 8px;
+}
 .context-menu .menu-label { flex: 1; text-align: left; }
 .context-menu button:disabled .menu-icon { opacity: 0.6; }
 @media (max-width: 700px) {
@@ -999,3 +1008,7 @@ html[data-theme="dark"] .pagebar { background: rgba(15, 22, 33, 0.88); }
 @media (max-width: 1180px) {
   .status-count { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
 }
+
+.container-drag-strip { cursor: move; }
+
+.seq-drag-strip { cursor: ns-resize; }

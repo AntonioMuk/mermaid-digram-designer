@@ -190,14 +190,14 @@ window.I18nData.en = {
   '右键创建参与者、用例和系统边界，拖动圆点建立关联。':
     'Right-click to create actors, use cases, and boundaries; drag handles to connect.',
   '生命线 / 消息': 'Lifelines / Messages',
-  '从一条生命线拖到另一条创建消息，拖回自身创建自调用，在空白处框选创建分组；分组支持 loop / alt / par 类型与分割线。':
-    'Drag between lifelines to create messages, back to the same lifeline for self-calls, or drag on empty space for a group. Groups support loop / alt / par and dividers.',
+  '从一条生命线拖到另一条创建消息，拖回自身创建自调用；右键空白处可在该时间位置创建分组，下方内容会自动后移。分组支持 loop / alt / par 类型与分割线。':
+    'Drag between lifelines to create messages, back to the same lifeline for self-calls; right-click empty space to insert a group at that time and push later content down. Groups support loop / alt / par and dividers.',
   '实体 / 过程 / 存储': 'Entity / Process / Store',
   '右键创建外部实体、处理过程和存储，拖动圆点建立数据流。':
     'Right-click to create external entities, processes, and stores; drag handles to add flows.',
   '层 / 模块': 'Layers / Modules',
-  '右键创建层或模块，拖动圆点建立调用或数据流。':
-    'Right-click to create layers or modules; drag handles to add calls or data flows.',
+  '右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。':
+    'Right-click to create layers; add modules from inside a layer, then drag handles to make calls or data flows.',
   '通用操作': 'General',
   '双击图形或连线编辑文字；Delete 键删除选中项': 'Double-click shapes or connectors to edit text; Delete removes the selection',
   '滚轮缩放；按住空格或鼠标中键平移画布；Ctrl+Z 撤销，Ctrl+Y 重做':
@@ -230,6 +230,19 @@ window.I18nData.en = {
   '包含': 'Include',
   '扩展': 'Extend',
   '泛化': 'Generalization',
+  '重命名分组': 'Rename group',
+  '置于顶层': 'Bring to front',
+  '置于底层': 'Send to back',
+  '添加备注': 'Add note',
+  '阶段色 %s': 'Stage color %s',
+  '添加阶段框': 'Add stage frame',
+  '创建 %s 分组': 'Create %s group',
+  '备注': 'Note',
+  '阶段框': 'Stage frame',
+  '自动编号': 'Auto numbering',
+  '可选': 'Optional',
+  '创建分组': 'Create group',
+  '已创建分组': 'Group created',
   '新建参与者': 'New actor',
   '新建用例': 'New use case',
   '新建系统边界': 'New boundary',
@@ -241,7 +254,14 @@ window.I18nData.en = {
   '调用': 'Call',
   '数据流': 'Data flow',
   '层': 'Layer',
+  '参与者不能放入系统边界': 'Actors cannot be placed inside a system boundary',
+  '用例必须放在系统边界内，已撤回': 'Use cases must stay inside a system boundary; move reverted',
+  '用例必须放在系统边界内': 'Use cases must be placed inside a system boundary',
+  '模块必须放在层中': 'Modules must be placed in a layer',
+  '模块必须放在层中，已放回原层': 'Modules must be placed in a layer; returned to the original layer',
   '模块': 'Module',
+  '新建子层': 'New child layer',
+  '新建子边界': 'New child boundary',
   '新建层': 'New layer',
   '新建模块': 'New module',
   '在本层添加模块': 'Add module here',

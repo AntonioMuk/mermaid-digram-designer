@@ -33,7 +33,7 @@ It addresses a few concrete problems:
 | Capability | Details |
 | --- | --- |
 | Five diagram types | Hierarchy, use case, sequence, data flow, framework |
-| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, drag-select to group (sequence diagrams), undo/redo |
+| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, right-click to create groups (sequence diagrams), undo/redo |
 | Two-way Mermaid | Export the current page as Mermaid, or import Mermaid to replace the current page |
 | Multi-page project | Multiple canvas pages per diagram type; rename tabs by double-click, use the context menu, or drag to reorder |
 | Project file | `.mdd` (JSON) stores the project name, every page and canvas view state |
