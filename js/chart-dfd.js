@@ -225,7 +225,7 @@
     },
 
     edgeKinds: {
-      flow: { label: '数据流', route: 'curve', marker: 'arrow', stroke: '#5b78a8' }
+      flow: { label: '数据流', route: 'line', marker: 'arrow', stroke: '#5b78a8' }
     },
 
     createDefault: function () {
@@ -271,7 +271,7 @@
 
     nodeMenu: function (st, item) {
       return [
-        { label: '删除图形（含数据流）', danger: true, action: function () { App.deleteObject('node', item.id); } }
+        { label: '删除图形', danger: true, action: function () { App.deleteObject('node', item.id); } }
       ];
     },
 
@@ -289,12 +289,28 @@
             });
           }
         },
+        {
+          label: '恢复直线',
+          disabled: !item.curve,
+          action: function () {
+            App.mutate(function (s) {
+              var e = s.edges.find(function (x) { return x.id === item.id; });
+              if (e) e.curve = null;
+            });
+          }
+        },
         { sep: true },
         { label: '删除数据流', danger: true, action: function () { App.deleteObject('edge', item.id); } }
       ];
     },
 
     autoLayout: function (st) {
+      // 自动排列后重新以直线/自动边界点起算，避免旧曲线和旧端点锚点跟着节点移动后失真
+      (st.edges || []).forEach(function (e) {
+        e.curve = null;
+        e.fromAnchor = null;
+        e.toAnchor = null;
+      });
       layoutGraph(st.nodes, st.edges);
     },
 

@@ -174,6 +174,9 @@ button { font-family: inherit; }
   gap: 6px;
 }
 
+.align-tools { display: flex; gap: 2px; align-items: center; margin: 0 4px; }
+.align-btn { padding: 0 7px; min-width: 28px; }
+.align-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .toolbar-divider {
   width: 1px;
   height: 20px;
@@ -888,7 +891,6 @@ html[data-theme="dark"] .status-project-name { color: #c6d4e6; }
   cursor: pointer;
 }
 .page-add:hover { color: var(--accent-deep); border-color: var(--accent); background: var(--accent-soft); }
-.pagebar-hint { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .context-menu.submenu { z-index: 75; min-width: 214px; }
 .context-menu .sub-arrow { margin-left: auto; color: var(--muted); font-size: 12px; }
 
@@ -915,7 +917,6 @@ html[data-theme="dark"] .page-add:hover { background: var(--accent-soft); }
 
 @media (max-width: 1180px) {
   .status-project-path { display: none; }
-  .pagebar-hint { display: none; }
 }
 
 .status-project-path:not(:empty)::before { content: "·"; margin-right: 7px; color: var(--muted); }
@@ -1012,3 +1013,53 @@ html[data-theme="dark"] .pagebar { background: rgba(15, 22, 33, 0.88); }
 .container-drag-strip { cursor: move; }
 
 .seq-drag-strip { cursor: ns-resize; }
+
+/* ---------- custom toolbar tooltip ---------- */
+.tool-tip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 280px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 5px 16px rgba(25, 45, 80, 0.14);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.08s ease, transform 0.08s ease;
+}
+.tool-tip.is-visible { opacity: 1; transform: translateY(0); }
+html[data-theme="dark"] .tool-tip {
+  background: #1b2637;
+  border-color: #3f577b;
+  color: #e6edf7;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- resize handle cursors ---------- */
+.n-resize[data-side="nw"],
+.seq-grip[data-side="nw"],
+[data-hit="rect-resize"][data-side="nw"],
+[data-hit="note-resize"][data-side="nw"] { cursor: nwse-resize; }
+.n-resize[data-side="se"],
+.seq-grip[data-side="se"],
+[data-hit="rect-resize"][data-side="se"],
+[data-hit="note-resize"][data-side="se"] { cursor: nwse-resize; }
+.n-resize[data-side="ne"],
+.seq-grip[data-side="ne"],
+[data-hit="rect-resize"][data-side="ne"],
+[data-hit="note-resize"][data-side="ne"] { cursor: nesw-resize; }
+.n-resize[data-side="sw"],
+.seq-grip[data-side="sw"],
+[data-hit="rect-resize"][data-side="sw"],
+[data-hit="note-resize"][data-side="sw"] { cursor: nesw-resize; }
+.seq-grip rect,
+[data-hit="rect-resize"] rect,
+[data-hit="note-resize"] rect { cursor: inherit; }
+
+.seq-group, .seq-note, [data-hit="rect-bg"] { cursor: move; }

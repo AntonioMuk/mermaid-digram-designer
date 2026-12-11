@@ -88,6 +88,8 @@
     refs.modalRoot = $('modal-root');
     refs.typeSwitch = $('type-switch');
     refs.createTools = $('create-tools');
+    refs.alignTools = $('align-tools');
+    refs.toolTip = $('tool-tip');
     refs.count = $('status-count');
     refs.btnUndo = $('btn-undo');
     refs.btnRedo = $('btn-redo');
@@ -129,6 +131,7 @@
     Render.syncMarkers();
     buildTypeSwitch();
     bindEvents();
+    bindTooltips();
     applyChromeI18n();
     restoreSession();
     setInterval(autoSaveTick, Project.AUTOSAVE_MS);
@@ -376,7 +379,25 @@
     pages.push(page);
     touchStructure();
     setType(type, { pageId: page.id, fresh: true });
-    toast(I18n.t('已新建画布页「%s」', page.name));
+    toast(I18n.t('已新建页「%s」', page.name));
+  }
+
+  function duplicatePage(sourceId) {
+    if (!project) return;
+    var pages = project.pages[type];
+    var source = pageById(sourceId);
+    if (!source) return;
+    var base = source.name + ' ' + I18n.t('副本');
+    var name = Project.uniquePageName(pages, base);
+    var page = Project.makePage(type, name, false);
+    page.state = JSON.parse(JSON.stringify(source.state));
+    if (!page.state.view) page.state.view = { x: 0, y: 0, k: 1 };
+    page.dirty = true;
+    var index = pages.indexOf(source);
+    pages.splice(index + 1, 0, page);
+    touchStructure();
+    setType(type, { pageId: page.id, fresh: true });
+    toast(I18n.t('已复制页「%s」', page.name));
   }
 
   function renamePage(id) {
@@ -467,16 +488,20 @@
   function pageMenu(page) {
     var pages = project.pages[type];
     var index = pages.indexOf(page);
-    return [
-      { label: '切换到此页', action: function () { switchPage(page.id); } },
+    var items = [
+      { label: '切换页面', action: function () { switchPage(page.id); } },
       { label: '重命名', action: function () { renamePage(page.id); } },
       { sep: true },
       { label: '左移', disabled: index <= 0, action: function () { movePage(page.id, -1); } },
       { label: '右移', disabled: index >= pages.length - 1, action: function () { movePage(page.id, 1); } },
       { sep: true },
-      { label: '新建画布页', action: addPage },
-      { label: '删除该页', danger: true, disabled: pages.length <= 1, action: function () { deletePage(page.id); } }
+      { label: '新建页', action: addPage },
+      { label: '复制页', action: function () { duplicatePage(page.id); } }
     ];
+    if (pages.length > 1) {
+      items.push({ label: '删除该页', danger: true, action: function () { deletePage(page.id); } });
+    }
+    return items;
   }
 
   function bindPageTabs() {
@@ -1000,14 +1025,35 @@
   function syncUsecaseCreateButton() {
     if (!refs.createTools) return;
     var btn = refs.createTools.querySelector('[data-create="usecase"]');
-    if (!btn) return;
-    var ok = false;
-    if (type === 'usecase' && sel && sel.kind === 'node' && !multiSel.length) {
-      var node = nodeByIdSafe(sel.id);
-      ok = !!(node && node.kind === 'boundary');
+    if (btn) {
+      var ok = false;
+      if (type === 'usecase' && sel && sel.kind === 'node' && !multiSel.length) {
+        var node = nodeByIdSafe(sel.id);
+        ok = !!(node && node.kind === 'boundary');
+      }
+      btn.disabled = type === 'usecase' ? !ok : false;
+      var usecaseTip = type === 'usecase' && !ok ? '请先选中一个系统边界' : '用例';
+      btn.removeAttribute('title');
+      btn.setAttribute('data-tip', usecaseTip);
+      btn.setAttribute('aria-label', usecaseTip);
     }
-    btn.disabled = type === 'usecase' ? !ok : false;
-    btn.title = type === 'usecase' && !ok ? '请先选中一个系统边界' : '';
+
+    var moduleBtn = refs.createTools.querySelector('[data-create="module"]');
+    if (moduleBtn) {
+      moduleBtn.disabled = false;
+      moduleBtn.removeAttribute('title');
+      moduleBtn.setAttribute('data-tip', '模块');
+      moduleBtn.setAttribute('aria-label', '模块');
+    }
+  }
+
+  function syncSequenceGroupToolColors() {
+    if (type !== 'sequence' || !refs.createTools) return;
+    var pal = U.palette().seqGroup || {};
+    [['seq-alt', 'alt'], ['seq-loop', 'loop'], ['seq-par', 'par'], ['seq-opt', 'opt']].forEach(function (pair) {
+      var btn = refs.createTools.querySelector('[data-create="' + pair[0] + '"] .create-icon');
+      if (btn && pal[pair[1]]) btn.style.color = pal[pair[1]].tag;
+    });
   }
 
   function buildCreateTools() {
@@ -1022,8 +1068,9 @@
     }
     if (type === 'sequence') {
       refs.createTools.appendChild(createButton('participant', I18n.t('参与者')));
-      [['seq-alt', 'alt'], ['seq-loop', '循环'], ['seq-par', '并行'], ['seq-opt', '可选']].forEach(function (pair) {
-        refs.createTools.appendChild(createButton(pair[0], I18n.t(pair[1])));
+      var seqPalette = U.palette().seqGroup || {};
+      [['seq-alt', 'alt', 'alt'], ['seq-loop', 'loop', 'loop'], ['seq-par', 'par', 'par'], ['seq-opt', 'opt', 'opt']].forEach(function (pair) {
+        refs.createTools.appendChild(createButton(pair[0], pair[1], seqPalette[pair[2]] && seqPalette[pair[2]].tag));
       });
       refs.createTools.appendChild(createButton('seq-note', I18n.t('备注')));
       refs.createTools.appendChild(createButton('seq-rect', I18n.t('阶段框')));
@@ -1046,15 +1093,15 @@
     layer: '<rect x="2.8" y="3.4" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="8.2" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="13" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     module: '<rect x="3.4" y="5.2" width="13.2" height="9.6" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 9h6M7 11.4h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>',
     participant: '<rect x="6.6" y="2.8" width="6.8" height="3.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4v10.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 2.2"/>',
-    'seq-alt': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 8h14M6 12h8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
-    'seq-loop': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13 7.2a3 3 0 1 0 .1 4.8M13 6v3h-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
-    'seq-par': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 4v12M6 9h2M6 12h2M12 9h2M12 12h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
-    'seq-opt': '<rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m7 10 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    'seq-alt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
+    'seq-loop': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
+    'seq-par': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
+    'seq-opt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
     'seq-note': '<path d="M4 3.5h9l3 3v10H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13 3.5v3h3M6.5 9h5M6.5 12h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
     'seq-rect': '<rect x="2.5" y="4" width="15" height="12" rx="0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/>'
   };
 
-  function createButton(kind, label) {
+  function createButton(kind, label, color) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'create-btn';
@@ -1064,9 +1111,13 @@
     icon.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">' +
       (CREATE_ICONS[kind] || '<path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>') +
       '</svg>';
+    if (color) icon.style.color = color;
+    if (window.U && U.menuIconWithPlus) icon.innerHTML = U.menuIconWithPlus(icon.innerHTML);
     var text = document.createElement('span');
     text.className = 'label';
     text.textContent = label;
+    btn.setAttribute('data-tip', label);
+    btn.setAttribute('aria-label', label);
     btn.appendChild(icon);
     btn.appendChild(text);
     return btn;
@@ -1080,7 +1131,9 @@
     if (refs.chkAutonumber) refs.chkAutonumber.checked = !state || state.autonumber !== false;
     refs.btnLayout.hidden = typeof chart.autoLayout !== 'function';
     refs.btnDelete.disabled = !sel && !multiSel.length;
+    syncSequenceGroupToolColors();
     syncUsecaseCreateButton();
+    syncAlignTools();
     updateHistoryButtons();
     updateZoomLabel();
   }
@@ -1110,6 +1163,7 @@
     updateCounts();
     refs.btnDelete.disabled = !sel && !multiSel.length;
     syncUsecaseCreateButton();
+    syncAlignTools();
   }
 
   function applyView() {
@@ -1372,12 +1426,16 @@
     return nodeContainsPoint(node, x, y, 0) && y <= node.y - node.h / 2 + Math.min(46, node.h * 0.34);
   }
 
-  function containerPadding() {
-    return Charts[type].containerPadding || { l: 36, r: 36, t: 48, b: 26 };
+  function containerPadding(node) {
+    var chart = Charts[type];
+    if (typeof chart.containerPaddingFor === 'function') return chart.containerPaddingFor(node);
+    return chart.containerPadding || { l: 36, r: 36, t: 48, b: 26 };
   }
 
-  function containerMinSize() {
-    return Charts[type].containerMin || { w: 260, h: 150 };
+  function containerMinSize(node) {
+    var chart = Charts[type];
+    if (typeof chart.containerMinFor === 'function') return chart.containerMinFor(node);
+    return chart.containerMin || { w: 260, h: 150 };
   }
 
   // 自动尺寸：auto 模式贴合直接子内容；manual 只保证装得下，绝不自动缩小
@@ -1391,8 +1449,8 @@
       });
     }
     if (!kids.length) return;
-    var pad = containerPadding();
-    var min = containerMinSize();
+    var pad = containerPadding(node);
+    var min = containerMinSize(node);
     var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     kids.forEach(function (kid) {
       var b = nodeBox(kid);
@@ -1466,6 +1524,10 @@
   }
 
   function pickContainerTarget(x, y, dragged, alt) {
+    if (type === 'framework' && dragged && dragged.kind === 'module') {
+      var moduleCands = containerCandidatesAt(x, y, dragged).filter(function (c) { return c.node.kind === 'module'; });
+      if (moduleCands.length) return moduleCands[0].node.id;
+    }
     var stickyId = dragged.containerId || null;
     var sticky = stickyId ? nodeByIdSafe(stickyId) : null;
     // 未按 Alt 且仍在当前父容器内时保持父级，避免重叠区误换归属
@@ -1526,6 +1588,10 @@
   function reparentNode(node, targetId) {
     var next = targetId || null;
     if (!node || (node.containerId || null) === next) return false;
+    if (type === 'framework' && (node.kind === 'module' || node.kind === 'layer') && next) {
+      var targetLayer = nodeByIdSafe(next);
+      if (targetLayer && targetLayer.kind === 'layer') targetLayer.sizing = 'manual';
+    }
     if (type === 'usecase' && node.kind === 'usecase' && next) {
       var targetBoundary = nodeByIdSafe(next);
       if (targetBoundary && targetBoundary.kind === 'boundary') targetBoundary.sizing = 'manual';
@@ -1584,9 +1650,8 @@
     state.ownerReady = true;
   }
 
-  // 就近寻找空位：容器只避让其他容器（内部可容纳子元素），普通元素只避让普通元素
+  // 普通元素创建时优先寻找不重叠的位置；容器直接使用提交的位置
   function findFreeSpot(x, y, w, h, containerMode) {
-    // 容器不再避让其它容器，允许自由重叠
     if (containerMode) return { x: x, y: y };
     var gap = 16;
     var nodes = state.nodes || [];
@@ -1612,81 +1677,6 @@
       }
     }
     return { x: x, y: y };
-  }
-
-  // 容器拖拽/缩放时判断是否与其它容器重叠
-  function containerClash(node, box) {
-    var probe = { x: box.x - box.w / 2 - 6, y: box.y - box.h / 2 - 6, w: box.w + 12, h: box.h + 12 };
-    for (var i = 0; i < state.nodes.length; i++) {
-      var n = state.nodes[i];
-      if (n.id === node.id || !isContainerNode(n)) continue;
-      if (U.boxesOverlap(probe, nodeBox(n))) return true;
-    }
-    return false;
-  }
-
-  // 容器拖动：沿指针方向最多移动到贴住其它容器为止
-  // 主轴被挡住时只收紧主轴，另一轴继续跟手，避免整体按比例缩放造成横向/纵向"飘动"
-  function clampContainerDrag(node, origin, dx, dy) {
-    var isFree = function (tx, ty) {
-      return !containerClash(node, { x: origin.x + tx, y: origin.y + ty, w: node.w, h: node.h });
-    };
-    if (isFree(dx, dy)) return { dx: dx, dy: dy };
-
-    // 固定另一轴，只在单轴上二分逼近到刚好不重叠
-    var limit = function (axis, fixed, target) {
-      var lo = 0;
-      var hi = 1;
-      for (var i = 0; i < 14; i++) {
-        var mid = (lo + hi) / 2;
-        var v = Math.round(target * mid);
-        if (axis === 'x' ? isFree(v, fixed) : isFree(fixed, v)) lo = mid; else hi = mid;
-      }
-      var best = Math.round(target * lo);
-      return axis === 'x' ? { dx: best, dy: fixed } : { dx: fixed, dy: best };
-    };
-
-    var primary = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x';
-    var first = primary === 'y' ? limit('y', dx, dy) : limit('x', dy, dx);
-    if (isFree(first.dx, first.dy)) return first;
-
-    // 主轴完全走不动时才试另一轴，相当于沿障碍物边缘滑动
-    var second = primary === 'y' ? limit('x', first.dy, dx) : limit('y', first.dx, dy);
-    if (isFree(second.dx, second.dy)) return second;
-
-    // 两轴都被挡住时退回沿指针方向整体收缩，至少不会穿模
-    var lo = 0;
-    var hi = 1;
-    for (var j = 0; j < 14; j++) {
-      var mid = (lo + hi) / 2;
-      if (isFree(Math.round(dx * mid), Math.round(dy * mid))) lo = mid; else hi = mid;
-    }
-    return { dx: Math.round(dx * lo), dy: Math.round(dy * lo) };
-  }
-
-  // 容器缩放：单边最多扩展到贴住其它容器为止
-  function clampContainerEdge(node, rect, edge, target, minW, minH) {
-    var cur = rect[edge];
-    if (cur === target) return cur;
-    var isFree = function (v) {
-      var probe = { x1: rect.x1, y1: rect.y1, x2: rect.x2, y2: rect.y2 };
-      probe[edge] = v;
-      if (probe.x2 - probe.x1 < minW || probe.y2 - probe.y1 < minH) return false;
-      return !containerClash(node, {
-        x: (probe.x1 + probe.x2) / 2,
-        y: (probe.y1 + probe.y2) / 2,
-        w: probe.x2 - probe.x1,
-        h: probe.y2 - probe.y1
-      });
-    };
-    if (isFree(target)) return target;
-    var lo = 0;
-    var hi = 1;
-    for (var i = 0; i < 12; i++) {
-      var mid = (lo + hi) / 2;
-      if (isFree(Math.round(cur + (target - cur) * mid))) lo = mid; else hi = mid;
-    }
-    return Math.round(cur + (target - cur) * lo);
   }
 
   function freeLaneX(list, target) {
@@ -1717,21 +1707,34 @@
     var wantY = world ? world.y : worldCenter().y;
     var spot = findFreeSpot(wantX, wantY, w, h, isContainerShape(cfg.shape));
     if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) spot = { x: wantX, y: wantY };
+    var freeActor = type === 'usecase' && kind === 'actor';
+    if (freeActor) {
+      var boundary = state.nodes.filter(function (n) { return n.kind === 'boundary'; }).find(function (b) {
+        return spot.x >= b.x - b.w / 2 && spot.x <= b.x + b.w / 2 && spot.y >= b.y - b.h / 2 && spot.y <= b.y + b.h / 2;
+      });
+      if (boundary) spot = findFreeSpot(boundary.x - boundary.w / 2 - 90, boundary.y, w, h, false);
+    }
     var containerId = null;
     if (chart.containerKinds) {
-      if (opts.containerId !== undefined) containerId = opts.containerId || null;
+      if (freeActor) containerId = null;
+      else if (opts.containerId !== undefined) containerId = opts.containerId || null;
       else containerId = pickContainerTarget(spot.x, spot.y, { id: '__new__', kind: kind, containerId: null, x: spot.x, y: spot.y, w: w, h: h }, false);
+    }
+    if (type === 'framework' && (kind === 'module' || kind === 'layer') && containerId) {
+      var fwTarget = nodeByIdSafe(containerId);
+      if (fwTarget && fwTarget.kind === 'layer') fwTarget.sizing = 'manual';
     }
     if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) {
       var targetContainer = containerId ? nodeByIdSafe(containerId) : null;
       var requireKind = chart.usecaseRequiresBoundary && kind === 'usecase' ? 'boundary' : 'layer';
       if (!targetContainer || targetContainer.kind !== requireKind) {
-        toast(requireKind === 'boundary' ? '用例必须放在系统边界内' : '模块必须放在层中');
+        toast(requireKind === 'boundary' ? '用例必须放在系统边界内' : '模块必须放在层或模块中');
         return;
       }
       if (type === 'usecase' && kind === 'usecase' && targetContainer.kind === 'boundary') targetContainer.sizing = 'manual';
     }
 
+    var keepParentSelection = type === 'framework' && (kind === 'module' || kind === 'layer') && opts.containerId && sel && sel.kind === 'node' && sel.id === opts.containerId && !multiSel.length;
     pushUndo();
     var node = {
       id: U.uid('n'),
@@ -1764,7 +1767,7 @@
       }
     }
 
-    sel = { kind: 'node', id: node.id };
+    if (!keepParentSelection) sel = { kind: 'node', id: node.id };
     renderAll();
     saveState();
     toast(I18n.t('已新建「%s」', I18n.t(cfg.label || kind)));
@@ -1898,7 +1901,7 @@
         state.edges = state.edges.filter(function (e) { return !ids.has(e.from) && !ids.has(e.to); });
         if (promoteTo) { fitNodeContainer(nodeByIdSafe(promoteTo)); fitNodeAncestors(promoteTo); }
       });
-      sel = null;
+        sel = null;
       multiSel = [];
       renderAll();
       saveState();
@@ -2112,15 +2115,28 @@
 
   function beginPan(e) {
     var start = { x: e.clientX, y: e.clientY, vx: state.view.x, vy: state.view.y };
+    var startWorld = toWorld(e);
+    var switched = false;
     document.body.classList.add('is-panning');
     startDrag({
       onMove: function (w, ev) {
+        if (!switched && (ev.ctrlKey || ev.metaKey) && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 3) {
+          switched = true;
+          state.view.x = start.vx;
+          state.view.y = start.vy;
+          applyView();
+          document.body.classList.remove('is-panning');
+          beginMarquee(e, startWorld, true);
+          return;
+        }
+        if (switched) return;
         state.view.x = start.vx + ev.clientX - start.x;
         state.view.y = start.vy + ev.clientY - start.y;
         applyView();
       },
       onUp: function () {
-        saveState();
+        document.body.classList.remove('is-panning');
+        if (!switched) saveState();
       }
     });
   }
@@ -2204,6 +2220,27 @@
     });
   }
 
+  function selectAllElements() {
+    if (!state) return;
+    var kinds = ['node', 'edge', 'participant', 'message', 'selfmsg', 'group', 'divider', 'note', 'rect-bg'];
+    var found = [];
+    var seen = {};
+    kinds.forEach(function (rawKind) {
+      Array.prototype.forEach.call(refs.svg.querySelectorAll('[data-hit="' + rawKind + '"]'), function (el) {
+        var id = el.getAttribute('data-id');
+        if (!id) return;
+        var kind = rawKind === 'selfmsg' ? 'message' : rawKind === 'rect-bg' ? 'rect' : rawKind;
+        var key = kind + ':' + id;
+        if (seen[key]) return;
+        seen[key] = true;
+        found.push({ kind: kind, id: id });
+      });
+    });
+    multiSel = found;
+    sel = null;
+    renderAll();
+  }
+
   function selectItemsInRect(rect, additive) {
     var kinds = ['node', 'edge', 'participant', 'message', 'selfmsg', 'group', 'note', 'rect-bg'];
     var found = [];
@@ -2280,6 +2317,102 @@
     drawSelectionOutline(sel);
   }
 
+  function selectedNodeCount() {
+    return multiSel.filter(function (i) { return i.kind === 'node'; }).length;
+  }
+
+  function syncAlignTools() {
+    if (!refs.alignTools) return;
+    var count = selectedNodeCount();
+    refs.alignTools.hidden = type !== 'framework';
+    Array.prototype.forEach.call(refs.alignTools.querySelectorAll('[data-align]'), function (btn) {
+      var mode = btn.getAttribute('data-align');
+      btn.disabled = (mode === 'hdist' || mode === 'vdist') ? count < 3 : count < 2;
+    });
+  }
+
+  function shiftNodeTree(node, dx, dy, moved) {
+    if (!node || moved.has(node.id)) return;
+    moved.add(node.id);
+    node.x += dx;
+    node.y += dy;
+    (state.nodes || []).forEach(function (n) {
+      if (n.containerId === node.id) shiftNodeTree(n, dx, dy, moved);
+    });
+  }
+
+  function alignSelected(mode) {
+    var nodes = multiSel.filter(function (i) { return i.kind === 'node'; }).map(function (i) { return nodeByIdSafe(i.id); }).filter(Boolean);
+    if (nodes.length < 2) return;
+    if ((mode === 'hdist' || mode === 'vdist') && nodes.length < 3) return;
+    var boxes = nodes.map(function (n) {
+      return { n: n, x1: n.x - n.w / 2, y1: n.y - n.h / 2, x2: n.x + n.w / 2, y2: n.y + n.h / 2, w: n.w, h: n.h };
+    });
+    var minX = Math.min.apply(null, boxes.map(function (b) { return b.x1; }));
+    var maxX = Math.max.apply(null, boxes.map(function (b) { return b.x2; }));
+    var minY = Math.min.apply(null, boxes.map(function (b) { return b.y1; }));
+    var maxY = Math.max.apply(null, boxes.map(function (b) { return b.y2; }));
+    var midX = (minX + maxX) / 2;
+    var midY = (minY + maxY) / 2;
+    pushUndo();
+    var moved = new Set();
+    nodes.sort(function (a, b) {
+      var da = 0, db = 0, x = a;
+      while (x.containerId) { da++; x = nodeByIdSafe(x.containerId) || {}; }
+      x = b;
+      while (x.containerId) { db++; x = nodeByIdSafe(x.containerId) || {}; }
+      return da - db;
+    });
+    if (mode === 'hdist') {
+      var hs = boxes.slice().sort(function (a, b) { return a.x1 - b.x1; });
+      var totalW = hs.reduce(function (sum, b) { return sum + b.w; }, 0);
+      var gapX = (maxX - minX - totalW) / Math.max(1, hs.length - 1);
+      var cursorX = minX;
+      hs.forEach(function (b) { shiftNodeTree(b.n, cursorX - b.x1, 0, moved); cursorX += b.w + gapX; });
+      renderAll(); saveState(); return;
+    }
+    if (mode === 'vdist') {
+      var vs = boxes.slice().sort(function (a, b) { return a.y1 - b.y1; });
+      var totalH = vs.reduce(function (sum, b) { return sum + b.h; }, 0);
+      var gapY = (maxY - minY - totalH) / Math.max(1, vs.length - 1);
+      var cursorY = minY;
+      vs.forEach(function (b) { shiftNodeTree(b.n, 0, cursorY - b.y1, moved); cursorY += b.h + gapY; });
+      renderAll(); saveState(); return;
+    }
+    nodes.forEach(function (n) {
+      var dx = 0, dy = 0;
+      if (mode === 'left') dx = minX - (n.x - n.w / 2);
+      else if (mode === 'right') dx = maxX - (n.x + n.w / 2);
+      else if (mode === 'top') dy = minY - (n.y - n.h / 2);
+      else if (mode === 'bottom') dy = maxY - (n.y + n.h / 2);
+      else if (mode === 'hcenter') dx = midX - n.x;
+      else if (mode === 'vcenter') dy = midY - n.y;
+      if (dx || dy) shiftNodeTree(n, dx, dy, moved);
+    });
+    renderAll();
+    saveState();
+  }
+
+  function handleFrameworkAlignShortcut(e) {
+    if (type !== 'framework' || !(e.ctrlKey || e.metaKey) || editing) return false;
+    var count = selectedNodeCount();
+    if (count < 2) return false;
+    var mode = null;
+    var key = e.key.toLowerCase();
+    if (e.altKey) return false;
+    if (key === 'h') mode = e.shiftKey ? 'hdist' : 'hcenter';
+    else if (key === 'v') mode = e.shiftKey ? 'vdist' : 'vcenter';
+    else if (!e.shiftKey && e.key === 'ArrowLeft') mode = 'left';
+    else if (!e.shiftKey && e.key === 'ArrowRight') mode = 'right';
+    else if (!e.shiftKey && e.key === 'ArrowUp') mode = 'top';
+    else if (!e.shiftKey && e.key === 'ArrowDown') mode = 'bottom';
+    if (!mode) return false;
+    if ((mode === 'hdist' || mode === 'vdist') && count < 3) return false;
+    e.preventDefault();
+    alignSelected(mode);
+    return true;
+  }
+
   function beginNodeDrag(e, node) {
     var chart = Charts[type];
     var hasContainers = !!chart.containerKinds;
@@ -2292,6 +2425,15 @@
       if (groupIds && groupIds.length) ids = new Set(groupIds);
     }
     var start = toWorld(e);
+    var multiDrag = multiSel.filter(function (i) { return i.kind === 'node'; }).length > 1;
+    if (multiDrag) {
+      ids = new Set();
+      multiSel.forEach(function (i) {
+        if (i.kind !== 'node') return;
+        ids.add(i.id);
+        descendantNodeIds(i.id).forEach(function (id) { ids.add(id); });
+      });
+    }
     var keepSize = isContainerNode(node) ? { w: node.w, h: node.h } : null;
     var originals = {};
     ids.forEach(function (id) {
@@ -2322,8 +2464,22 @@
           item.y = origin.y + sdy;
         });
         renderAll();
-        if (hasContainers) {
-          if (isContainerNode(node)) {
+        if (multiDrag && type === 'framework') {
+          var multiTarget = pickContainerTarget(w.x, w.y, node, ev.altKey);
+          var multiTargetNode = multiTarget ? nodeByIdSafe(multiTarget) : null;
+          var targetSelected = multiTargetNode && multiSel.some(function (i) { return i.id === multiTargetNode.id; });
+          if (multiTargetNode && multiTargetNode.kind === 'layer' && !targetSelected) {
+            dropTarget = multiTargetNode.id;
+            showDropHint(multiTargetNode.id);
+          } else {
+            dropTarget = null;
+            clearDropHint();
+          }
+        }
+        if (hasContainers && !multiDrag) {
+          if (type === 'framework' && node.kind === 'module') {
+            dropTarget = pickContainerTarget(w.x, w.y, node, ev.altKey);
+          } else if (isContainerNode(node)) {
             dropTarget = pickContainerTarget(w.x, w.y, node, ev.altKey);
           } else {
             var headerCands = containerCandidatesAt(w.x, w.y, node).filter(function (c) { return c.header && c.node.id !== (node.containerId || null); });
@@ -2332,10 +2488,10 @@
           showDropHint(dropTarget && dropTarget !== (node.containerId || null) ? dropTarget : null);
         }
       },
-      onUp: function () {
+      onUp: function (w) {
         clearDropHint();
         if (moved) {
-          if (hasContainers) {
+          if (hasContainers && !multiDrag) {
             if (type === 'usecase' && node.kind === 'usecase' && !dropTarget) {
               ids.forEach(function (id) {
                 var item = Render.nodeById(state, id);
@@ -2368,11 +2524,76 @@
               reparentNode(node, dropTarget);
             }
           }
+          if (type === 'framework' && node.kind === 'layer' && !multiDrag) {
+            var layerTarget = dropTarget;
+            if (!layerTarget && w) {
+              var layerCands = containerCandidatesAt(w.x, w.y, node).filter(function (c) { return c.node.kind === 'layer'; });
+              if (layerCands.length) layerTarget = layerCands[0].node.id;
+            }
+            if (layerTarget) {
+              var parentLayer = nodeByIdSafe(layerTarget);
+              if (parentLayer && parentLayer.kind === 'layer' && parentLayer.id !== node.id && !isNodeDescendant(parentLayer.id, node.id)) {
+                parentLayer.sizing = 'manual';
+                reparentNode(node, parentLayer.id);
+              }
+            }
+          }
+          if (type === 'framework' && node.kind === 'module' && !multiDrag) {
+            var finalTarget = dropTarget;
+            if (!finalTarget && w) {
+              var fallbackCands = containerCandidatesAt(w.x, w.y, node).filter(function (c) { return c.node.kind === 'layer'; });
+              if (fallbackCands.length) finalTarget = fallbackCands[0].node.id;
+            }
+            if (!finalTarget) {
+              var centerLayers = (state.nodes || []).filter(function (n) {
+                return n.kind === 'layer' && n.id !== node.id &&
+                  node.x >= n.x - n.w / 2 && node.x <= n.x + n.w / 2 &&
+                  node.y >= n.y - n.h / 2 && node.y <= n.y + n.h / 2;
+              }).sort(function (a, b) { return a.w * a.h - b.w * b.h; });
+              if (centerLayers.length) finalTarget = centerLayers[0].id;
+            }
+            if (finalTarget) {
+              var finalLayer = nodeByIdSafe(finalTarget);
+              if (finalLayer && finalLayer.kind === 'layer') {
+                finalLayer.sizing = 'manual';
+                reparentNode(node, finalLayer.id);
+              }
+            }
+          }
+          if (multiDrag && type === 'framework' && dropTarget) {
+            var targetLayerNode = nodeByIdSafe(dropTarget);
+            if (targetLayerNode && targetLayerNode.kind === 'layer') {
+              targetLayerNode.sizing = 'manual';
+              var topSelected = multiSel.filter(function (i) { return i.kind === 'node'; }).map(function (i) { return nodeByIdSafe(i.id); }).filter(Boolean).filter(function (n) {
+                var p = n.containerId ? nodeByIdSafe(n.containerId) : null;
+                while (p) {
+                  if (multiSel.some(function (i) { return i.id === p.id; })) return false;
+                  p = p.containerId ? nodeByIdSafe(p.containerId) : null;
+                }
+                return true;
+              });
+              topSelected.forEach(function (n) {
+                if (n.id === targetLayerNode.id || isNodeDescendant(targetLayerNode.id, n.id)) return;
+                n.containerId = targetLayerNode.id;
+              });
+            }
+          }
           if (keepSize) { node.w = keepSize.w; node.h = keepSize.h; }
           saveState();
         }
       }
     });
+  }
+
+  function frameworkLayerContentBounds(node) {
+    var kids = (state.nodes || []).filter(function (n) { return n.containerId === node.id; });
+    if (!kids.length) return null;
+    return {
+      x1: Math.min.apply(null, kids.map(function (n) { return n.x - n.w / 2; })),
+      y1: Math.min.apply(null, kids.map(function (n) { return n.y - n.h / 2; })),
+      x2: Math.max.apply(null, kids.map(function (n) { return n.x + n.w / 2; })),
+      y2: Math.max.apply(null, kids.map(function (n) { return n.y + n.h / 2; }))
+    };
   }
 
   function beginNodeResize(e, hit) {
@@ -2405,6 +2626,16 @@
         if (side.indexOf('e') >= 0) want.x2 = Math.max(base.x2 + dx, base.x1 + minW);
         if (side.indexOf('n') >= 0) want.y1 = Math.min(base.y1 + dy, base.y2 - minH);
         if (side.indexOf('s') >= 0) want.y2 = Math.max(base.y2 + dy, base.y1 + minH);
+        if (type === 'framework' && node.kind === 'layer') {
+          var content = frameworkLayerContentBounds(node);
+          if (content) {
+            var layerPad = containerPadding(node);
+            if (side.indexOf('w') >= 0) want.x1 = Math.min(want.x1, content.x1 - layerPad.l);
+            if (side.indexOf('e') >= 0) want.x2 = Math.max(want.x2, content.x2 + layerPad.r);
+            if (side.indexOf('n') >= 0) want.y1 = Math.min(want.y1, content.y1 - layerPad.t);
+            if (side.indexOf('s') >= 0) want.y2 = Math.max(want.y2, content.y2 + layerPad.b);
+          }
+        }
         var next = want;
         node.x = U.snap((next.x1 + next.x2) / 2, 2);
         node.y = U.snap((next.y1 + next.y2) / 2, 2);
@@ -2421,7 +2652,7 @@
           } else if (node.containerId) {
             fitNodeAncestors(node.containerId);
           }
-          renderAll();
+                renderAll();
           saveState();
         }
       }
@@ -2478,6 +2709,24 @@
   function beginEndpoint(e, edgeId, end) {
     var edge = state.edges.find(function (x) { return x.id === edgeId; });
     if (!edge) return;
+    var node = Render.nodeById(state, end === 'from' ? edge.from : edge.to);
+    if (type === 'dfd' && node) {
+      var anchorKey = end + 'Anchor';
+      var anchorMoved = false;
+      startDrag({
+        onMove: function (w) {
+          if (!anchorMoved && Math.hypot(w.x - node.x, w.y - node.y) < 1) return;
+          if (!anchorMoved) { anchorMoved = true; pushUndo(); }
+          var dx = w.x - node.x;
+          var dy = w.y - node.y;
+          if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) dy = 1;
+          edge[anchorKey] = { x: Math.round(dx * 100) / 100, y: Math.round(dy * 100) / 100 };
+          renderAll();
+        },
+        onUp: function () { if (anchorMoved) saveState(); renderAll(); }
+      });
+      return;
+    }
     var other = Render.nodeById(state, end === 'from' ? edge.to : edge.from);
     if (!other) return;
     var target = null;
@@ -2506,6 +2755,31 @@
       }
     });
     renderAll();
+  }
+
+  function beginEdgeCurve(e, edgeId) {
+    var edge = state.edges.find(function (x) { return x.id === edgeId; });
+    if (!edge) return;
+    var geom = Render.getGeom(edgeId);
+    if (!geom) return;
+    var p1 = geom.p1;
+    var p2 = geom.p2;
+    var moved = false;
+    startDrag({
+      onMove: function (w) {
+        if (!moved && Math.hypot(w.x - geom.label.x, w.y - geom.label.y) < 2) return;
+        if (!moved) { moved = true; pushUndo(); }
+        edge.curve = {
+          x: Math.round(2 * w.x - (p1.x + p2.x) / 2),
+          y: Math.round(2 * w.y - (p1.y + p2.y) / 2)
+        };
+        renderAll();
+      },
+      onUp: function () {
+        if (moved) saveState();
+        renderAll();
+      }
+    });
   }
 
   function findNodeAt(x, y, excludeId) {
@@ -2550,7 +2824,49 @@
     }
   }
 
+  function menuIconFor(label, danger) {
+    var text = String(label || '');
+    var I = U.menuIcons || {};
+    var isCreate = /创建|新建|添加/.test(text);
+    if (danger && /删除|清空/.test(text)) return I.trash || '';
+    if (/清空/.test(text)) return I.clear || '';
+    if (/删除/.test(text)) return I.trash || '';
+    if (/左移|左侧|左对齐/.test(text)) return I.left || '';
+    if (/右移|右侧|右对齐/.test(text)) return I.right || '';
+    if (/上移|上对齐|置顶|顶层/.test(text)) return I.up || I.z || '';
+    if (/下移|下对齐|置底|底层/.test(text)) return I.down || I.z || '';
+    if (/分割线/.test(text)) return I.divider || '';
+    if (/阶段色|颜色/.test(text)) return I.color || '';
+    if (/重命名|编辑|设为|恢复/.test(text)) return I.edit || '';
+    if (/选择|切换/.test(text)) return I.select || '';
+    if (/复制/.test(text)) return I.duplicate || '';
+    if (/类型/.test(text)) return I.type || '';
+    if (/层级/.test(text)) return I.z || '';
+    if (/适应/.test(text)) return I.fit || '';
+    if (/自动排列|排列/.test(text)) return I.layout || '';
+    var base = null;
+    if (/系统边界|边界/.test(text)) base = I.boundary || I.group;
+    else if (/外部实体|实体/.test(text)) base = I.entity || I.add;
+    else if (/处理过程|过程/.test(text)) base = I.process || I.add;
+    else if (/数据存储|存储/.test(text)) base = I.store || I.add;
+    else if (/阶段/.test(text)) base = I.stage || I.add;
+    else if (/备注|便签/.test(text)) base = I.note || I.add;
+    else if (/分组/.test(text)) base = I.group || I.add;
+    else if (/模块/.test(text)) base = I.module || I.add;
+    else if (/层/.test(text)) base = I.layer || I.add;
+    else if (/参与者|角色/.test(text)) base = I.actor || I.add;
+    else if (/用例/.test(text)) base = I.usecase || I.type || I.add;
+    else if (/loop|alt|par|opt/.test(text)) base = I.type || I.add;
+    else if (/连线|数据流|调用/.test(text)) base = I.line || I.add;
+    if (base) return isCreate && base !== I.add ? (U.menuIconWithPlus ? U.menuIconWithPlus(base) : base) : base;
+    if (isCreate) return I.add || '';
+    return I.select || '';
+  }
+
   function menuButton(item, onPick, insideSub) {
+    if (!item.icon && !item.swatch && !item.sep && !item.note) {
+      item = Object.assign({}, item, { icon: menuIconFor(item.label, item.danger) });
+    }
     var btn = document.createElement('button');
     btn.type = 'button';
     if (item.danger) btn.className = 'danger';
@@ -2861,6 +3177,66 @@
 
   /* ---------------- interactions ---------------- */
 
+  function bindTooltips() {
+    var tip = refs.toolTip;
+    if (!tip) return;
+    var timer = null;
+    var current = null;
+
+    function hideTip() {
+      clearTimeout(timer);
+      timer = null;
+      current = null;
+      tip.classList.remove('is-visible');
+      tip.hidden = true;
+    }
+
+    function showTip(el) {
+      var text = el.getAttribute('data-tip') || '';
+      if (!text) return;
+      tip.textContent = text;
+      tip.hidden = false;
+      tip.classList.remove('is-visible');
+      var r = el.getBoundingClientRect();
+      var left = r.left + r.width / 2 - tip.offsetWidth / 2;
+      left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, left));
+      var top = r.bottom + 8;
+      if (top + tip.offsetHeight > window.innerHeight - 8) top = r.top - tip.offsetHeight - 8;
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+      requestAnimationFrame(function () { tip.classList.add('is-visible'); });
+    }
+
+    refs.toolbar.querySelectorAll('[title]').forEach(function (el) {
+      el.setAttribute('data-tip', el.getAttribute('title'));
+      el.setAttribute('aria-label', el.getAttribute('title'));
+      el.removeAttribute('title');
+    });
+
+    document.addEventListener('pointerover', function (e) {
+      var el = e.target.closest && e.target.closest('.toolbar [data-tip], .toolbar [title]');
+      if (!el) { hideTip(); return; }
+      if (el.hasAttribute('title')) {
+        el.setAttribute('data-tip', el.getAttribute('title'));
+        el.setAttribute('aria-label', el.getAttribute('title'));
+        el.removeAttribute('title');
+      }
+      if (current === el) return;
+      hideTip();
+      current = el;
+      timer = setTimeout(function () { if (current === el) showTip(el); }, 180);
+    });
+    document.addEventListener('pointerout', function (e) {
+      var el = e.target.closest && e.target.closest('.toolbar [data-tip]');
+      if (!el) return;
+      if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+      hideTip();
+    });
+    window.addEventListener('scroll', hideTip, true);
+    window.addEventListener('resize', hideTip);
+    document.addEventListener('pointerdown', hideTip, true);
+  }
+
   function bindEvents() {
     refs.svg.addEventListener('pointerdown', onPointerDown);
     refs.svg.addEventListener('contextmenu', onContextMenu);
@@ -2873,6 +3249,24 @@
       if (!btn) return;
       var kind = btn.getAttribute('data-create');
       if (kind === 'participant') { addParticipant(); return; }
+      if (kind === 'layer' && type === 'framework') {
+        var layerParent = null;
+        if (sel && sel.kind === 'node' && !multiSel.length) {
+          var sn = nodeByIdSafe(sel.id);
+          if (sn && sn.kind === 'layer') layerParent = sn;
+        }
+        addNode('layer', layerParent ? { x: layerParent.x + 40, y: layerParent.y + 40 } : worldCenter(), layerParent ? { containerId: layerParent.id } : {});
+        return;
+      }
+      if (kind === 'module' && type === 'framework') {
+        var moduleParent = null;
+        if (sel && sel.kind === 'node' && !multiSel.length) {
+          var mn = nodeByIdSafe(sel.id);
+          if (mn && mn.kind === 'layer') moduleParent = mn;
+        }
+        addNode('module', moduleParent ? { x: moduleParent.x, y: moduleParent.y + 20 } : worldCenter(), moduleParent ? { containerId: moduleParent.id } : {});
+        return;
+      }
       if (kind === 'usecase') {
         var selectedBoundary = null;
         if (sel && sel.kind === 'node' && !multiSel.length) {
@@ -2897,6 +3291,13 @@
     refs.btnRedo.addEventListener('click', redo);
     refs.btnDelete.addEventListener('click', deleteSelection);
     refs.btnLayout.addEventListener('click', autoLayout);
+    if (refs.alignTools) {
+      refs.alignTools.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-align]');
+        if (!btn) return;
+        alignSelected(btn.getAttribute('data-align'));
+      });
+    }
     refs.btnTheme.addEventListener('click', switchTheme);
     refs.btnFit = $('btn-fit');
     refs.btnFit.addEventListener('click', function () { fitView(); });
@@ -3045,6 +3446,10 @@
       beginEndpoint(e, hit.id, hit.end);
       return;
     }
+    if (hit.kind === 'edge-curve') {
+      beginEdgeCurve(e, hit.id);
+      return;
+    }
     if (hit.kind === 'nresize') {
       beginNodeResize(e, hit);
       return;
@@ -3052,7 +3457,8 @@
     if (hit.kind === 'node') {
       var node = Render.nodeById(state, hit.id);
       if (!node) return;
-      select({ kind: 'node', id: node.id });
+      var inMulti = multiSel.some(function (i) { return i.kind === 'node' && i.id === node.id; });
+      if (!inMulti) select({ kind: 'node', id: node.id });
       if (e.shiftKey) {
         beginConnect(e, node.id);
         return;
@@ -3146,6 +3552,11 @@
     if (!refs.modalRoot.hidden) return;
     if (!project) return;
 
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      selectAllElements();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) redo(); else undo();
@@ -3156,6 +3567,7 @@
       redo();
       return;
     }
+    if (handleFrameworkAlignShortcut(e)) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (sel || multiSel.length) {
         e.preventDefault();
@@ -3172,6 +3584,30 @@
   /* ---------------- layout ---------------- */
 
   function autoLayout() {
+    var chart = Charts[type];
+    if (!chart.autoLayout || !state) return;
+    var body = document.createElement('p');
+    body.className = 'empty-note';
+    body.textContent = '自动排列会重新计算当前页所有要素的位置，可能覆盖手动调整；数据流曲线和端点锚点也会被重置。确认继续？';
+    openModal({
+      title: '自动排列',
+      small: true,
+      body: body,
+      actions: [
+        { label: '取消' },
+        {
+          label: '继续排列',
+          danger: true,
+          onClick: function (close) {
+            close();
+            runAutoLayout();
+          }
+        }
+      ]
+    });
+  }
+
+  function runAutoLayout() {
     var chart = Charts[type];
     if (!chart.autoLayout) return;
     pushUndo();

@@ -146,6 +146,13 @@
     }
   }
 
+  function anchoredBorderPoint(node, shape, anchor, tx, ty) {
+    if (!anchor || !isFinite(anchor.x) || !isFinite(anchor.y) || (!anchor.x && !anchor.y)) {
+      return borderPoint(node, shape, tx, ty);
+    }
+    return borderPoint(node, shape, node.x + anchor.x, node.y + anchor.y);
+  }
+
   function borderPoint(node, shape, tx, ty) {
     var dx = tx - node.x;
     var dy = ty - node.y;
@@ -212,8 +219,8 @@
       return { d: d, p1: p1, p2: p2, label: label, dashed: dashed, cfg: cfg, a: a, b: b };
     }
 
-    p1 = borderPoint(a, aShape, b.x, b.y);
-    p2 = borderPoint(b, bShape, a.x, a.y);
+    p1 = anchoredBorderPoint(a, aShape, chart.id === 'dfd' ? edge.fromAnchor : null, b.x, b.y);
+    p2 = anchoredBorderPoint(b, bShape, chart.id === 'dfd' ? edge.toAnchor : null, a.x, a.y);
 
     var reverse = null;
     if (cfg.route !== 'curve' && cfg.route !== 'tree') {
@@ -249,6 +256,14 @@
       label = {
         x: 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x,
         y: 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y
+      };
+    } else if (chart.id === 'dfd' && edge.curve && isFinite(edge.curve.x) && isFinite(edge.curve.y)) {
+      var ccx = edge.curve.x;
+      var ccy = edge.curve.y;
+      d = 'M' + p1.x + ',' + p1.y + ' Q' + ccx + ',' + ccy + ' ' + p2.x + ',' + p2.y;
+      label = {
+        x: 0.25 * p1.x + 0.5 * ccx + 0.25 * p2.x,
+        y: 0.25 * p1.y + 0.5 * ccy + 0.25 * p2.y
       };
     } else {
       d = 'M' + p1.x + ',' + p1.y + ' L' + p2.x + ',' + p2.y;
@@ -293,6 +308,7 @@
       Object.keys(extra).forEach(function (k) { style[k] = extra[k]; });
     }
 
+    var isContainer = !!(chart.containerKinds && chart.containerKinds[node.kind] && st.nodes.some(function (c) { return c.containerId === node.id; }));
     var selected = !!(sel && sel.kind === 'node' && sel.id === node.id);
     var hovered = !!(opts && opts.hover && opts.hover.kind === 'node' && opts.hover.id === node.id);
 
@@ -365,6 +381,14 @@
         d: 'M' + (x + 0.8) + ',' + y + ' V' + (y + h),
         fill: 'none', stroke: style.stroke, 'stroke-width': 3.2
       }));
+    } else if (node.kind === 'module' && isContainer) {
+      var clines = U.wrapText(node.text || '', Math.max(40, w - 32), style.textSize);
+      U.drawTextLines(g, clines, x + 16, y + 20, {
+        size: style.textSize,
+        fill: style.textFill,
+        weight: 600,
+        anchor: 'start'
+      });
     } else if (shape === 'actor') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h,
@@ -453,17 +477,17 @@
       }));
     });
 
-    if (selected && (shape === 'layer' || shape === 'boundary')) {
+    if (selected && (shape === 'layer' || shape === 'boundary' || (chart.containerKinds && chart.containerKinds[node.kind]))) {
       [['nw', x, y], ['ne', x + w, y], ['sw', x, y + h], ['se', x + w, y + h]].forEach(function (hd) {
         g.appendChild(U.svg('rect', {
           class: 'n-resize',
           'data-hit': 'nresize',
           'data-id': node.id,
           'data-side': hd[0],
-          x: hd[1] - 5,
-          y: hd[2] - 5,
-          width: 10,
-          height: 10,
+          x: hd[1] - 7,
+          y: hd[2] - 7,
+          width: 14,
+          height: 14,
           rx: 2,
           fill: U.palette().gripFill,
           stroke: accentColor(),
@@ -526,6 +550,16 @@
       labelCache.set(edge.id, lp);
     } else {
       labelCache.set(edge.id, geom.label);
+    }
+
+    if (selected && chart.id === 'dfd' && edge.kind === 'flow') {
+      var hp = geom.label;
+      var hg = U.svg('g', { 'data-hit': 'edge-curve', 'data-id': edge.id, class: 'edge-curve-handle' });
+      hg.appendChild(U.svg('circle', {
+        cx: hp.x, cy: hp.y, r: 5.5,
+        fill: pal.gripFill || '#ffffff', stroke: accent, 'stroke-width': 2
+      }));
+      g.appendChild(hg);
     }
 
     layer.appendChild(g);
@@ -595,8 +629,10 @@
 
     var containers = nodes.filter(function (n) {
       var sh = shapeOf(chart, n);
-      return sh === 'boundary' || sh === 'layer';
+      if (sh === 'boundary' || sh === 'layer') return true;
+      return !!(chart.containerKinds && chart.containerKinds[n.kind] && nodes.some(function (c) { return c.containerId === n.id; }));
     });
+    var containerIds = new Set(containers.map(function (n) { return n.id; }));
     var depthOf = function (n) {
       var d = 0, cur = n, guard = 0;
       while (cur && cur.containerId && guard++ < 50) {
@@ -618,7 +654,7 @@
     }
 
     for (i = 0; i < nodes.length; i++) {
-      if (shapeOf(chart, nodes[i]) !== 'boundary' && shapeOf(chart, nodes[i]) !== 'layer') {
+      if (!containerIds.has(nodes[i].id)) {
         drawNode(chart, st, nodes[i], sel, layers.nodes, opts);
       }
     }

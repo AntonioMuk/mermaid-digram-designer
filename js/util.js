@@ -244,6 +244,48 @@
     return darkTone(value, 'text');
   }
 
+  function menuIconWithPlus(svg, color) {
+    if (!svg) return svg;
+    var c = color || 'currentColor';
+    var plus = '<circle cx="16" cy="16" r="4.4" fill="var(--panel,#fff)" stroke="' + c + '" stroke-width="1.1"/>' +
+      '<path d="M16 13.6v4.8M13.6 16h4.8" fill="none" stroke="' + c + '" stroke-width="1.2" stroke-linecap="round"/>';
+    return svg.replace('</svg>', plus + '</svg>');
+  }
+
+  var menuIcons = {
+    add: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 6.2v7.6M6.2 10h7.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    edit: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 13.8-.7 3 3-.7L15 7.4l-2.4-2.4L4 13.8Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="m11.8 5.8 2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+    trash: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.8 5.6h12.4M7.8 5.6V3.4h4.4v2.2M5.2 5.6l.8 10.4h8l.8-10.4M8.2 8.4v5M11.8 8.4v5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    layer: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.8 7 3.6-7 3.6-7-3.6 7-3.6Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="m3 10 7 3.6 7-3.6M3 13.4l7 3.6 7-3.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    module: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.4 8h7.2M6.4 11h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    group: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="4 2.5"/><path d="M6 8h8M6 12h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    note: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h9l3 3v10H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M13 3.5v3h3M6.6 9h5.8M6.6 12h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    stage: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4" width="14.4" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 2"/></svg>',
+    type: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.2h12M10 5.2v10M7 15.2h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    z: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="8" height="8" rx="1.2" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.3"/></svg>',
+    divider: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 2"/><path d="M5 6h10M5 14h10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/></svg>',
+    left: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v12M7 10h9M7 10l3-3M7 10l3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 4v12M4 10h9M13 10l-3-3M13 10l-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    up: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12M10 7v9M10 7l-3 3M10 7l3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    down: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16h12M10 4v9M10 13l-3-3M10 13l3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    line: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    lineSolid: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h12M13 7l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    lineDashed: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h2M8 10h2M13 10h2M15 7l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    swap: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h11M12 3l3 3-3 3M16 14H5M8 11l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    fit: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 8V3.5H8M12 3.5h4.5V8M16.5 12v4.5H12M8 16.5H3.5V12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    layout: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2.8" width="6" height="4.4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2.8" y="13" width="6" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="11.2" y="13" width="6" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10 7.2v3M10 10.2H5.8v2.8M10 10.2h4.2v2.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    clear: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M6.2 5l.7 10h6.2l.7-10M8 8v4.6M12 8v4.6M7.4 3.4h5.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    color: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3 8 8-4 4-8-8 4-4Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M4 14c1.4 1.4 1.4 3 0 4h5c1.4-1 1.4-2.6 0-4" fill="currentColor" opacity="0.4"/></svg>',
+    select: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 3 10 7-4.3 1 2.4 4.2-2 1.1-2.4-4.2L5 15V3Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    duplicate: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="9.4" height="9.4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="7.4" y="7.4" width="9.4" height="9.4" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+    actor: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="5.2" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 8v6M10 10 6.8 12M10 10l3.2 2M10 14l-2.6 3M10 14l2.6 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    boundary: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4" width="14.4" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/><path d="M6 8h8M6 11.5h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    usecase: '<svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="7" ry="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+    entity: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 8h8M6 11h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    process: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 10h6.8M10 6.6v6.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/></svg>',
+    store: '<svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="5.2" rx="6.2" ry="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.8 5.2v9.6c0 1.2 2.8 2.2 6.2 2.2s6.2-1 6.2-2.2V5.2M3.8 10c0 1.2 2.8 2.2 6.2 2.2s6.2-1 6.2-2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
+  };
+
   var meter = document.createElement('canvas').getContext('2d');
   var widthCache = new Map();
 
@@ -418,6 +460,8 @@
     darkFill: darkFill,
     darkStroke: darkStroke,
     darkText: darkText,
+    menuIcons: menuIcons,
+    menuIconWithPlus: menuIconWithPlus,
     svg: svg,
     measure: measure,
     wrapText: wrapText,

@@ -129,7 +129,7 @@
           }
         },
         { sep: true },
-        { label: '删除节点（含下级）', danger: true, action: function () { App.deleteObject('node', item.id); } }
+        { label: '删除节点', danger: true, action: function () { App.deleteObject('node', item.id); } }
       ];
     },
 

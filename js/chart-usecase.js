@@ -134,7 +134,7 @@
       var items = [];
       if (item.kind === 'boundary') {
         items.push({
-          label: '在本边界新建用例',
+          label: '新建用例',
           action: function () {
             App.addNode('usecase', { x: item.x, y: item.y + 20 }, { containerId: item.id });
           }
@@ -155,7 +155,8 @@
       var items = [];
       Object.keys(EDGE_LABELS).forEach(function (kind) {
         items.push({
-          label: EDGE_LABELS[kind] + (kind === 'assoc' ? '（实线）' : kind === 'generalize' ? '（空心三角）' : '（虚线箭头）'),
+          label: EDGE_LABELS[kind],
+          icon: (kind === 'include' || kind === 'extend') ? U.menuIcons.lineDashed : U.menuIcons.lineSolid,
           active: item.kind === kind,
           action: function () {
             App.mutate(function (s) {

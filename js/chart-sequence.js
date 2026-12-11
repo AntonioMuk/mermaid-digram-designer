@@ -360,8 +360,9 @@
 
     var pal = U.palette();
 
-    // 阶段背景框：最底层装饰，不属于分组容器
-    (st.rects || []).slice().sort(function (a, b) { return (a.z || 0) - (b.z || 0); }).forEach(function (r) {
+    // 阶段背景框：默认在分组下方；aboveGroups 时改到分组上方绘制
+    var rects = (st.rects || []).slice().sort(function (a, b) { return (a.z || 0) - (b.z || 0); });
+    function drawRectVisual(r) {
       var rsel = !!(sel && sel.kind === 'rect' && sel.id === r.id);
       layers.groups.appendChild(U.svg('rect', {
         x: r.x1, y: r.y1, width: Math.max(10, r.x2 - r.x1), height: Math.max(10, r.y2 - r.y1),
@@ -376,13 +377,18 @@
         [['nw', r.x1, r.y1], ['ne', r.x2, r.y1], ['sw', r.x1, r.y2], ['se', r.x2, r.y2]].forEach(function (h) {
           var hg = U.svg('g', { 'data-hit': 'rect-resize', 'data-id': r.id, 'data-side': h[0] });
           hg.appendChild(U.svg('rect', {
+            x: h[1] - 9, y: h[2] - 9, width: 18, height: 18,
+            fill: 'rgba(0,0,0,0)', 'pointer-events': 'all'
+          }));
+          hg.appendChild(U.svg('rect', {
             x: h[1] - 5, y: h[2] - 5, width: 10, height: 10, rx: 2,
             fill: pal.gripFill, stroke: pal.accent, 'stroke-width': 1.5
           }));
           layers.overlay.appendChild(hg);
         });
       }
-    });
+    }
+    rects.filter(function (r) { return !r.aboveGroups; }).forEach(drawRectVisual);
 
     // groups
     var orderedGroups = groups.slice().sort(function (a, b) { return groupOrder(st, a, b); });
@@ -502,6 +508,10 @@
         [['nw', g.x1, g.y1], ['ne', g.x2, g.y1], ['sw', g.x1, g.y2], ['se', g.x2, g.y2]].forEach(function (h) {
           var hg = U.svg('g', { 'data-hit': 'gresize', 'data-id': g.id, 'data-side': h[0], 'class': 'seq-grip' });
           hg.appendChild(U.svg('rect', {
+            x: h[1] - 9, y: h[2] - 9, width: 18, height: 18,
+            fill: 'rgba(0,0,0,0)', 'pointer-events': 'all'
+          }));
+          hg.appendChild(U.svg('rect', {
             x: h[1] - 5,
             y: h[2] - 5,
             width: 10,
@@ -513,6 +523,32 @@
           }));
           layers.nodes.appendChild(hg);
         });
+      }
+    });
+
+    rects.filter(function (r) { return !!r.aboveGroups; }).forEach(drawRectVisual);
+
+    // 阶段框命中层：置顶或当前选中的阶段框整块命中；其余只在边缘命中，避免抢走分组主体点击
+    rects.forEach(function (r) {
+      var rsel = !!(sel && sel.kind === 'rect' && sel.id === r.id);
+      var w = Math.max(10, r.x2 - r.x1);
+      var h = Math.max(10, r.y2 - r.y1);
+      var band = 10;
+      var addHit = function (x, y, hw, hh) {
+        layers.groups.appendChild(U.svg('rect', {
+          x: x, y: y, width: Math.max(1, hw), height: Math.max(1, hh), rx: 0,
+          fill: 'rgba(0,0,0,0)', stroke: 'none',
+          'pointer-events': 'all', 'data-hit': 'rect-bg', 'data-id': r.id,
+          class: 'seq-rect-hit'
+        }));
+      };
+      if (rsel || r.aboveGroups) {
+        addHit(r.x1, r.y1, w, h);
+      } else {
+        addHit(r.x1, r.y1, w, band);
+        addHit(r.x1, r.y2 - band, w, band);
+        addHit(r.x1, r.y1, band, h);
+        addHit(r.x2 - band, r.y1, band, h);
       }
     });
 
@@ -730,6 +766,10 @@
         [['nw', box.x, box.y], ['ne', box.x + box.w, box.y], ['sw', box.x, box.y + box.h], ['se', box.x + box.w, box.y + box.h]].forEach(function (h) {
           var hg = U.svg('g', { 'data-hit': 'note-resize', 'data-id': n.id, 'data-side': h[0] });
           hg.appendChild(U.svg('rect', {
+            x: h[1] - 9, y: h[2] - 9, width: 18, height: 18,
+            fill: 'rgba(0,0,0,0)', 'pointer-events': 'all'
+          }));
+          hg.appendChild(U.svg('rect', {
             x: h[1] - 5, y: h[2] - 5, width: 10, height: 10, rx: 2,
             fill: pal.gripFill, stroke: pal.accent, 'stroke-width': 1.5
           }));
@@ -846,15 +886,6 @@
       }
     });
     return bestDist <= 65 ? best : null;
-  }
-
-  function normalizeRect(start, end) {
-    return {
-      x1: Math.min(start.x, end.x),
-      y1: Math.min(start.y, end.y),
-      x2: Math.max(start.x, end.x),
-      y2: Math.max(start.y, end.y)
-    };
   }
 
   function pointerDown(hit, world, e, api) {
@@ -1340,70 +1371,6 @@
     return true;
   }
 
-  function createGroup(st, rect, api) {
-    var grouped = new Set();
-    (st.groups || []).forEach(function (g) {
-      (g.msgIds || []).forEach(function (mid) { grouped.add(mid); });
-    });
-    var msgs = (st.messages || []).filter(function (m) {
-      if (grouped.has(m.id)) return false;
-      var a = participantById(st, m.from);
-      var b = participantById(st, m.to);
-      if (!a || !b) return false;
-      return m.y >= rect.y1 - 8 && m.y <= rect.y2 + 8 &&
-        a.x >= rect.x1 - 30 && a.x <= rect.x2 + 30;
-    });
-
-    var pad = { l: DEFAULT_GROUP_PAD.l, r: DEFAULT_GROUP_PAD.r, t: DEFAULT_GROUP_PAD.t, b: DEFAULT_GROUP_PAD.b };
-    if (msgs.length) {
-      var xs = [];
-      var ys = [];
-      msgs.forEach(function (m) {
-        var a = participantById(st, m.from);
-        var b = participantById(st, m.to);
-        if (a) xs.push(a.x);
-        if (b) xs.push(b.x);
-        ys.push(m.y);
-      });
-      var minX = Math.min.apply(null, xs);
-      var maxX = Math.max.apply(null, xs);
-      var minY = Math.min.apply(null, ys);
-      var maxY = Math.max.apply(null, ys);
-      pad.l = U.clamp(minX - rect.x1, 40, 280);
-      pad.r = U.clamp(rect.x2 - maxX, 40, 280);
-      pad.t = U.clamp(minY - rect.y1, 44, 120);
-      pad.b = U.clamp(rect.y2 - maxY, 20, 120);
-    }
-
-    var id = U.uid('grp');
-    var parent = null;
-    (st.groups || []).forEach(function (g) {
-      if (rect.x1 >= g.x1 - 1 && rect.x2 <= g.x2 + 1 && rect.y1 >= g.y1 - 1 && rect.y2 <= g.y2 + 1) {
-        if (!parent || (g.x2 - g.x1) * (g.y2 - g.y1) < (parent.x2 - parent.x1) * (parent.y2 - parent.y1)) parent = g;
-      }
-    });
-    var group = {
-      id: id,
-      parentId: parent ? parent.id : null,
-      text: '',
-      type: 'alt',
-      x1: rect.x1,
-      y1: rect.y1,
-      x2: rect.x2,
-      y2: rect.y2,
-      z: nextGroupZ(st),
-      pad: pad,
-      dividers: [],
-      msgIds: msgs.map(function (m) { return m.id; })
-    };
-    api.mutate(function (s) {
-      s.groups.push(group);
-      refreshGroups(s);
-    });
-    api.select({ kind: 'group', id: id });
-    api.toast(global.I18n.t('已创建分组，包含 %s 条消息', msgs.length));
-  }
-
   var GROUP_DEFAULT_H = 160;
   var GROUP_INSERT_GAP = 24;
 
@@ -1650,6 +1617,13 @@
     return { x: anchorX, y: n.y, w: width, h: height, lines: lines };
   }
 
+  function groupMenuIcon(type, withPlus) {
+    var colors = (U.palette().seqGroup || {})[type] || {};
+    var c = colors.tag || U.palette().accent || '#2f6fed';
+    var svg = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="' + c + '" fill-opacity="0.12" stroke="' + c + '" stroke-width="1.5"/></svg>';
+    return withPlus && U.menuIconWithPlus ? U.menuIconWithPlus(svg, c) : svg;
+  }
+
   function groupDepth(st, g) {
     var depth = 0;
     var guard = 0;
@@ -1851,44 +1825,6 @@
     refreshGroups(st);
   }
 
-  function shiftGroupMessages(st, g, dy) {    if (!dy) return;
-    var inside = groupMessages(st, g);
-    if (inside.length) {
-      inside.forEach(function (m) { m.y += dy; });
-      (g.dividers || []).forEach(function (d) { d.y += dy; });
-      refreshGroups(st);
-    } else {
-      g.y1 += dy;
-      g.y2 += dy;
-      (g.dividers || []).forEach(function (d) { d.y += dy; });
-    }
-  }
-
-  function avoidGroupOverlap(st, g) {
-    for (var round = 0; round < 8; round++) {
-      var inside = groupMessages(st, g);
-      var minMsgY = inside.length ? Math.min.apply(null, inside.map(function (m) { return m.y; })) : g.y1;
-      var moved = 0;
-      for (var i = 0; i < (st.groups || []).length; i++) {
-        var o = st.groups[i];
-        if (o.id === g.id) continue;
-        if (g.y1 < o.y2 + 10 && g.y2 > o.y1 - 10) {
-          var above = (g.y1 + g.y2) / 2 < (o.y1 + o.y2) / 2;
-          var upBy = g.y2 - (o.y1 - 10);
-          var downBy = o.y2 + 12 - g.y1;
-          if (above && minMsgY - upBy >= LIFELINE_TOP + 24) {
-            moved = -upBy;
-          } else {
-            moved = downBy;
-          }
-          break;
-        }
-      }
-      if (!moved) return;
-      shiftGroupMessages(st, g, moved);
-    }
-  }
-
   function remove(st, kind, id) {
     if (kind === 'participant') {
       st.participants = st.participants.filter(function (p) { return p.id !== id; });
@@ -2028,10 +1964,9 @@
       return [
         { label: '新建参与者', action: function () { api.addParticipant(world); } },
         { sep: true },
-        { label: global.I18n.t('创建 %s 分组', 'alt'), action: function () { createGroupAt(world, api, null, 'alt'); } },
-        { label: global.I18n.t('创建 %s 分组', 'loop'), action: function () { createGroupAt(world, api, null, 'loop'); } },
-        { label: global.I18n.t('创建 %s 分组', 'par'), action: function () { createGroupAt(world, api, null, 'par'); } },
-        { label: global.I18n.t('创建 %s 分组', 'opt'), action: function () { createGroupAt(world, api, null, 'opt'); } },
+        { label: '创建分组', children: [['alt', '分支'], ['loop', '循环'], ['par', '并行'], ['opt', '可选']].map(function (pair) {
+          return { label: pair[0] + ' ' + global.I18n.t(pair[1]), icon: groupMenuIcon(pair[0], true), action: function () { createGroupAt(world, api, null, pair[0]); } };
+        }) },
         { sep: true },
         { label: '添加备注', action: function () { createNoteAt(world, api); } },
         { label: '添加阶段框', action: function () { createRectAt(world, api); } },
@@ -2053,7 +1988,7 @@
         { label: '左移', action: function () { moveParticipant(p.id, -1, api); } },
         { label: '右移', action: function () { moveParticipant(p.id, 1, api); } },
         { sep: true },
-        { label: '删除参与者（含消息）', danger: true, action: function () { api.deleteObject('participant', p.id); } }
+        { label: '删除参与者', danger: true, action: function () { api.deleteObject('participant', p.id); } }
       ];
     }
 
@@ -2063,12 +1998,13 @@
       return [
         {
           label: m.dashed ? '设为实线' : '设为虚线',
+          icon: m.dashed ? U.menuIcons.lineSolid : U.menuIcons.lineDashed,
           action: function () {
             api.mutate(function () { m.dashed = !m.dashed; });
           }
         },
         {
-          label: '上移 16px',
+          label: '上移',
           action: function () {
             api.mutate(function (s) {
               m.y = Math.max(LIFELINE_TOP + 30, m.y - 16);
@@ -2077,7 +2013,7 @@
           }
         },
         {
-          label: '下移 16px',
+          label: '下移',
           action: function () {
             api.mutate(function (s) {
               m.y = m.y + 16;
@@ -2094,8 +2030,6 @@
       var note = (st.notes || []).find(function (n) { return n.id === hit.id; });
       if (!note) return [];
       return [
-        { label: '重命名', action: function () { setTimeout(function () { api.edit('note', note.id); }, 0); } },
-        { sep: true },
         { label: '删除', danger: true, action: function () { api.deleteObject('note', note.id); } }
       ];
     }
@@ -2123,6 +2057,17 @@
         })(ri);
       }
       rbItems.push({ sep: true });
+      rbItems.push({
+        label: '阶段框置于顶层',
+        active: !!rb.aboveGroups,
+        action: function () { api.mutate(function (state) { var r = (state.rects || []).find(function (x) { return x.id === hit.id; }); if (r) r.aboveGroups = true; }); }
+      });
+      rbItems.push({
+        label: '阶段框置于底层',
+        active: !rb.aboveGroups,
+        action: function () { api.mutate(function (state) { var r = (state.rects || []).find(function (x) { return x.id === hit.id; }); if (r) r.aboveGroups = false; }); }
+      });
+      rbItems.push({ sep: true });
       rbItems.push({ label: '删除', danger: true, action: function () { api.deleteObject('rect', hit.id); } });
       return rbItems;
     }
@@ -2135,7 +2080,7 @@
         blockItems.push({ label: '删除分割线', danger: true, action: function () { api.deleteObject('divider', block.divider.id); } });
       } else if (canDivide(block.group)) {
         blockItems.push({
-          label: '在此块下方添加分割线',
+          label: '添加分割线',
           action: function () {
             api.mutate(function (s) {
               var gg = s.groups.find(function (x) { return x.id === block.group.id; });
@@ -2153,17 +2098,13 @@
       var g = st.groups.find(function (x) { return x.id === hit.id; });
       if (!g) return [];
       var gType = groupType(g);
-      var items = [];
-      [['alt', '分支'], ['loop', '循环'], ['par', '并行'], ['opt', '可选']].forEach(function (pair) {
-        items.push({ label: global.I18n.t('创建 %s 分组', pair[0]), action: function () { createGroupAt(world, api, g, pair[0]); } });
+      var createChildren = [['alt', '分支'], ['loop', '循环'], ['par', '并行'], ['opt', '可选']].map(function (pair) {
+        return { label: pair[0] + ' ' + global.I18n.t(pair[1]), icon: groupMenuIcon(pair[0], true), action: function () { createGroupAt(world, api, g, pair[0]); } };
       });
-      items.push({ label: '重命名分组', action: function () { setTimeout(function () { api.edit('block', g.id); }, 0); } });
-      items.push({ label: '置于顶层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (gg) gg.z = nextGroupZ(s); }); } });
-      items.push({ label: '置于底层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (!gg) return; var zs = s.groups.filter(function (x) { return x.id !== g.id; }).map(function (x) { return Number(x.z) || 0; }); gg.z = (zs.length ? Math.min.apply(null, zs) : 0) - 1; }); } });
-      items.push({ sep: true });
-      [['loop', '循环'], ['alt', '分支'], ['par', '并行'], ['opt', '可选']].forEach(function (pair) {
-        items.push({
-          label: global.I18n.t('类型：%s（%s）', pair[0], global.I18n.t(pair[1])),
+      var typeChildren = [['loop', '循环'], ['alt', '分支'], ['par', '并行'], ['opt', '可选']].map(function (pair) {
+        return {
+          label: pair[0] + ' ' + global.I18n.t(pair[1]),
+          icon: groupMenuIcon(pair[0], false),
           active: gType === pair[0],
           action: function () {
             api.mutate(function (s) {
@@ -2171,23 +2112,29 @@
               if (gg) gg.type = pair[0];
             });
           }
-        });
+        };
       });
-      items.push({ sep: true });
-      items.push({
-        label: canDivide(g) ? '添加分割线' : '添加分割线（仅 alt / par 可用）',
-        disabled: !canDivide(g),
-        action: function () {
-          api.mutate(function (s) {
-            var gg = s.groups.find(function (x) { return x.id === g.id; });
-            if (!gg) return;
-            addDivider(s, gg, world.y);
-          });
-          api.toast('已添加分割线，可拖动调整位置');
-        }
+
+      var items = [
+        { label: '创建子分组', icon: U.menuIconWithPlus(U.menuIcons.group), children: createChildren },
+        { label: '分组类型', icon: U.menuIcons.group, children: typeChildren },
+        { label: '置于顶层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (gg) gg.z = nextGroupZ(s); }); } },
+        { label: '置于底层', action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (!gg) return; var zs = s.groups.filter(function (x) { return x.id !== g.id; }).map(function (x) { return Number(x.z) || 0; }); gg.z = (zs.length ? Math.min.apply(null, zs) : 0) - 1; }); } },
+        { sep: true },
+        { label: '添加分割线', disabled: !canDivide(g), action: function () { api.mutate(function (s) { var gg = s.groups.find(function (x) { return x.id === g.id; }); if (!gg) return; addDivider(s, gg, world.y); }); api.toast('已添加分割线，可拖动调整位置'); } }
+      ];
+      var stage = (st.rects || []).find(function (r) {
+        var cx = (g.x1 + g.x2) / 2;
+        var cy = (g.y1 + g.y2) / 2;
+        return cx >= r.x1 && cx <= r.x2 && cy >= r.y1 && cy <= r.y2;
       });
+      if (stage) {
+        items.push({ label: '选中所属阶段框', action: function () { api.select({ kind: 'rect', id: stage.id }); } });
+        items.push({ label: '阶段框置于顶层', action: function () { api.mutate(function (s) { var r = (s.rects || []).find(function (x) { return x.id === stage.id; }); if (r) r.aboveGroups = true; }); } });
+        items.push({ label: '阶段框置于底层', action: function () { api.mutate(function (s) { var r = (s.rects || []).find(function (x) { return x.id === stage.id; }); if (r) r.aboveGroups = false; }); } });
+      }
       items.push({ sep: true });
-      items.push({ label: '删除分组（保留消息）', danger: true, action: function () { api.deleteObject('group', g.id); } });
+      items.push({ label: '删除分组', danger: true, action: function () { api.deleteObject('group', g.id); } });
       return items;
     }
 
