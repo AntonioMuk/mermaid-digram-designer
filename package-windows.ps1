@@ -1,6 +1,6 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "1.0.1",
   [string]$Registry = "https://registry.npmjs.org",
   # Mirror used to download the Electron binary; set to "" to use the default GitHub URL.
   [string]$ElectronMirror = "https://npmmirror.com/mirrors/electron/",
@@ -22,6 +22,10 @@ $ErrorActionPreference = "Stop"
 function Write-Step {
   param([string]$Message)
   Write-Host ("[" + (Get-Date -Format "HH:mm:ss") + "] " + $Message)
+}
+
+if ($ReuseDeps) {
+  Write-Warning "-ReuseDeps is obsolete: dependencies are reused by default. Use -Clean to reinstall them."
 }
 
 $Root = $PSScriptRoot
@@ -151,13 +155,11 @@ if (-not (Test-Path $appIcon)) {
 Copy-Item -LiteralPath $appIcon -Destination (Join-Path $BuildDir "app-icon.ico")
 
 $mainJs = @'
-const { app, BrowserWindow, Menu, protocol, session } = require("electron");
+const { app, BrowserWindow, Menu, protocol, session, ipcMain, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
 const WEB_ROOT = path.join(__dirname, "web");
-
-app.commandLine.appendSwitch("enable-features", "FileSystemAccessAPI");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -220,6 +222,7 @@ function createWindow() {
     backgroundColor: "#e1e8f1",
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -231,6 +234,48 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(function () {
     return { action: "deny" };
   });
+
+  // The page registers beforeunload, which Electron turns into a silent cancel of the close.
+  // Ask the renderer for the dirty state here instead, and destroy() on confirm so a stale
+  // beforeunload can never keep the process alive again.
+  let closeConfirmed = false;
+  let closePending = false;
+  mainWindow.on("close", function (event) {
+    if (closeConfirmed) return;
+    event.preventDefault();
+    if (closePending) return;
+    closePending = true;
+    (async function () {
+      const dirty = await Promise.race([
+        mainWindow.webContents.executeJavaScript(
+          "!!(window.App && window.Project && App.getProject() && Project.anyDirty(App.getProject()))",
+          true
+        ),
+        // A hung renderer must not keep the window alive; treat a timeout as "no changes".
+        new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 2000); })
+      ]).catch(function () { return false; });
+      if (!dirty) {
+        closeConfirmed = true;
+        mainWindow.destroy();
+        return;
+      }
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: "warning",
+        title: "未保存的更改",
+        message: "工程还有未保存的更改，仍要退出吗？",
+        buttons: ["放弃更改并退出", "取消"],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      });
+      if (choice === 0) {
+        closeConfirmed = true;
+        mainWindow.destroy();
+      } else {
+        closePending = false;
+      }
+    })();
+  });
   mainWindow.once("ready-to-show", function () {
     mainWindow.show();
   });
@@ -239,6 +284,60 @@ function createWindow() {
   });
 
   mainWindow.loadURL("app://app/index.html");
+}
+
+// File System Access API is not implemented by Electron, so saving and opening go
+// through native dialogs exposed to the page by preload.js as window.mddDesktop.
+function registerFileBridge() {
+  ipcMain.handle("mdd:save-project", async function (_event, payload) {
+    const data = payload || {};
+    let target = typeof data.path === "string" ? data.path : "";
+    if (!target) {
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: "保存工程",
+        defaultPath: data.name || "project.mdd",
+        filters: [{ name: "Mermaid 工程", extensions: ["mdd"] }]
+      });
+      if (picked.canceled || !picked.filePath) return { canceled: true };
+      target = picked.filePath;
+    }
+    await fs.promises.writeFile(target, String(data.text || ""), "utf8");
+    return { canceled: false, path: target, fileName: path.basename(target) };
+  });
+
+  ipcMain.handle("mdd:open-project", async function () {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: "打开工程",
+      properties: ["openFile"],
+      filters: [{ name: "Mermaid 工程", extensions: ["mdd"] }]
+    });
+    if (picked.canceled || !picked.filePaths.length) return { canceled: true };
+    const target = picked.filePaths[0];
+    const text = await fs.promises.readFile(target, "utf8");
+    return { canceled: false, path: target, fileName: path.basename(target), text: text };
+  });
+
+  ipcMain.handle("mdd:export-files", async function (_event, payload) {
+    const data = payload || {};
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: "选择导出目录",
+      properties: ["openDirectory", "createDirectory"]
+    });
+    if (picked.canceled || !picked.filePaths.length) return { canceled: true };
+    const safeDir = String(data.dirName || "export").replace(/[\\/:*?"<>|]+/g, "_");
+    const base = path.join(picked.filePaths[0], safeDir);
+    const files = Array.isArray(data.files) ? data.files : [];
+    let written = 0;
+    for (const file of files) {
+      const sub = String(file.dir || "").replace(/[\\/:*?"<>|]+/g, "_");
+      const name = String(file.name || "export.md").replace(/[\\/:*?"<>|]+/g, "_");
+      const target = path.join(base, sub, name);
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.writeFile(target, String(file.text || ""), "utf8");
+      written += 1;
+    }
+    return { canceled: false, dir: base, count: written };
+  });
 }
 
 function registerAppProtocol() {
@@ -288,6 +387,7 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     configurePermissions();
     registerAppProtocol();
+    registerFileBridge();
     createWindow();
 
     app.on("activate", function () {
@@ -299,6 +399,23 @@ if (!gotLock) {
     if (process.platform !== "darwin") app.quit();
   });
 }
+'@
+
+$preloadJs = @'
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("mddDesktop", {
+  isDesktop: true,
+  saveProject: function (payload) {
+    return ipcRenderer.invoke("mdd:save-project", payload);
+  },
+  openProject: function () {
+    return ipcRenderer.invoke("mdd:open-project");
+  },
+  exportFiles: function (payload) {
+    return ipcRenderer.invoke("mdd:export-files", payload);
+  }
+});
 '@
 
 $packageJson = @'
@@ -325,6 +442,7 @@ $packageJson = @'
     },
     "files": [
       "main.js",
+      "preload.js",
       "package.json",
       "web/**/*"
     ],
@@ -344,7 +462,17 @@ $packageJson = @'
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "main.js"), $mainJs, $utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "preload.js"), $preloadJs, $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "package.json"), $packageJson.Replace("__VERSION__", $Version), $utf8NoBom)
+
+# Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI, which turns the Chinese
+# strings in main.js into mojibake and can break the generated file. Fail loudly instead.
+foreach ($generated in @("main.js", "preload.js")) {
+  $text = [System.IO.File]::ReadAllText((Join-Path $BuildDir $generated), $utf8NoBom)
+  if ($text.IndexOf([char]0xFFFD) -ge 0) {
+    throw ("Generated " + $generated + " contains invalid characters. Save package-windows.ps1 as UTF-8 with BOM and run again.")
+  }
+}
 
 Write-Step "Electron wrapper written to .desktop-build"
 

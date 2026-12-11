@@ -688,10 +688,12 @@
           var next = Project.parseProject(picked.text);
           var loc = {
             file: picked.handle || null,
+            desktop: !!picked.desktop,
+            path: picked.path || '',
             fileName: picked.fileName,
             dirName: picked.dirName || '',
             rootName: '',
-            downloadOnly: !picked.handle
+            downloadOnly: !picked.handle && !picked.desktop
           };
           openProjectObject(next, loc, false);
           toast(I18n.t('已打开工程「%s」', next.name));
@@ -734,7 +736,10 @@
     updateDirtyUI();
     return (async function () {
       try {
-        if (!saveAs && location && location.file) {
+        if (!saveAs && location && location.desktop) {
+          // 桌面外壳：已保存过一次，直接写回原路径
+          location = await Project.saveToDesktop(project, location);
+        } else if (!saveAs && location && location.file) {
           // 刷新后句柄已恢复，但写入权限可能需要用户手势确认一次
           var allowed = await Project.ensurePermission(location);
           if (!allowed) {
@@ -744,6 +749,9 @@
           }
           await Project.saveToLocation(project, location);
           await Project.saveHandle(location);
+        } else if (Project.canUseDesktop()) {
+          // 桌面外壳：弹原生保存对话框，避免使用 Electron 未实现的 File System Access API
+          location = await Project.saveToDesktop(project, null);
         } else if (Project.canUseFS()) {
           // 新工程首次保存、另存为、或句柄已失效：要求选择目录
           location = await Project.chooseLocation(project);
@@ -853,7 +861,8 @@
     if (!project) return;
     persistDraft();
     if (!Project.anyDirty(project) || saveBusy) return;
-    if (location && location.file && location.permission !== 'prompt' && location.permission !== 'denied') {
+    var hasTarget = location && ((location.desktop && location.path) || location.file);
+    if (hasTarget && location.permission !== 'prompt' && location.permission !== 'denied') {
       saveProject(false, true);
     } else {
       // 尚未关联文件、或需要用户手势授权时，只保留草稿，避免打断操作
@@ -867,9 +876,12 @@
     flushSave();
     (async function () {
       try {
+        var desktop = Project.canUseDesktop();
         var direct = Project.canUseFS();
-        var result = direct ? await Project.exportToDirectory(project) : Project.exportByDownload(project);
-        var message = direct
+        var result = desktop
+          ? await Project.exportToDesktop(project)
+          : (direct ? await Project.exportToDirectory(project) : Project.exportByDownload(project));
+        var message = (desktop || direct)
           ? I18n.t('已导出 %s 个 md 文件到目录「%s」', result.count, result.dirName)
           : I18n.t('已下载 %s 个 md 文件（当前浏览器不支持写目录，文件名已带工程与图表类型前缀）', result.count);
         if (!result.skipped.length) {
@@ -889,7 +901,7 @@
         openModal({ title: '导出结果', small: true, body: body, actions: [{ label: '知道了', primary: true }] });
       } catch (err) {
         if (Project.isCancel(err)) return;
-        if (!Project.canUseFS()) {
+        if (!Project.canUseFS() && !Project.canUseDesktop()) {
           toast(I18n.t('导出失败：%s', Project.friendlyError(err)));
           return;
         }

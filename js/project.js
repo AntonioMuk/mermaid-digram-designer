@@ -181,8 +181,25 @@
 
   /* ---------------- 文件读写 ---------------- */
 
+  // Electron 外壳通过 preload 暴露原生对话框。Electron 没有实现 File System Access API 的
+  // 目录/文件选择器，调用 showDirectoryPicker 后 Promise 永远不会结束，界面会一直停在“保存中”，
+  // 因此检测到桌面桥接时一律走原生对话框。
+  function canUseDesktop() {
+    return !!(global.mddDesktop && typeof global.mddDesktop.saveProject === 'function');
+  }
+
   function canUseFS() {
+    if (canUseDesktop()) return false;
     return typeof global.showDirectoryPicker === 'function' && typeof global.showOpenFilePicker === 'function';
+  }
+
+  // File System Access API 在 Electron 里缺少选择器实现，Promise 可能永远不结算。
+  // 桌面版任何代码路径误用它都立刻失败，而不是让界面停在“保存中”。
+  function assertNotDesktop(caller) {
+    if (!canUseDesktop()) return;
+    var err = new Error(caller + ' 在桌面版不可用，请改用原生对话框');
+    err.name = 'NotSupportedError';
+    throw err;
   }
 
   function isCancel(err) {
@@ -196,6 +213,11 @@
   }
 
   async function pickProjectFile() {
+    if (canUseDesktop()) {
+      var picked = await global.mddDesktop.openProject();
+      if (!picked || picked.canceled) return null;
+      return { text: picked.text, handle: null, desktop: true, path: picked.path, fileName: picked.fileName, dirName: '' };
+    }
     if (canUseFS()) {
       var handles = await global.showOpenFilePicker({
         id: 'mdd-open',
@@ -233,6 +255,7 @@
   // 桌面、文档、OneDrive 同步目录等受保护位置可能不允许创建子目录，
   // 此时退化为直接把 .mdd 存进所选目录，保证首次保存仍然可用
   async function chooseLocation(project) {
+    assertNotDesktop('目录选择器');
     var root = await global.showDirectoryPicker({ id: 'mdd-save', mode: 'readwrite' });
     var dirName = sanitize(project.name);
     var fileName = dirName + '.mdd';
@@ -410,8 +433,31 @@
     await writeText(location.file, JSON.stringify(serialize(project), null, 2));
   }
 
+  // 桌面外壳：未指定路径时弹原生保存对话框，之后直接写回同一路径
+  async function saveToDesktop(project, location) {
+    var fallbackName = sanitize(project.name) + '.mdd';
+    var result = await global.mddDesktop.saveProject({
+      name: fallbackName,
+      text: JSON.stringify(serialize(project), null, 2),
+      path: location && location.desktop ? location.path : ''
+    });
+    if (!result || result.canceled) {
+      var cancel = new Error('已取消保存');
+      cancel.name = 'AbortError';
+      throw cancel;
+    }
+    return {
+      desktop: true,
+      path: result.path,
+      fileName: result.fileName || fallbackName,
+      dirName: '',
+      rootName: ''
+    };
+  }
+
   function describeLocation(location) {
     if (!location) return '';
+    if (location.desktop) return location.path || location.fileName || '';
     if (location.downloadOnly) return I18n.t('浏览器下载：%s', location.fileName);
     var parts = [];
     if (location.rootName) parts.push(location.rootName);
@@ -451,6 +497,7 @@
   }
 
   async function exportToDirectory(project) {
+    assertNotDesktop('目录导出');
     var root = await global.showDirectoryPicker({ id: 'mdd-export', mode: 'readwrite' });
     var dirName = sanitize(project.name);
     var dir = await root.getDirectoryHandle(dirName, { create: true });
@@ -463,6 +510,22 @@
       await writeText(file, entry.text);
     }
     return { count: result.entries.length, skipped: result.skipped, dirName: dirName };
+  }
+
+  // 桌面外壳：选一个目录后由主进程写盘，避免 Electron 未实现的 File System Access API
+  async function exportToDesktop(project) {
+    var result = exportEntries(project);
+    var dirName = sanitize(project.name);
+    var files = result.entries.map(function (entry) {
+      return { dir: entry.dir, name: entry.file, text: entry.text };
+    });
+    var res = await global.mddDesktop.exportFiles({ dirName: dirName, files: files });
+    if (!res || res.canceled) {
+      var cancel = new Error('已取消导出');
+      cancel.name = 'AbortError';
+      throw cancel;
+    }
+    return { count: res.count || files.length, skipped: result.skipped, dirName: res.dir || dirName };
   }
 
   function exportByDownload(project) {
@@ -492,7 +555,9 @@
         fileName: location.fileName || '',
         dirName: location.dirName || '',
         rootName: location.rootName || '',
-        downloadOnly: !!location.downloadOnly
+        downloadOnly: !!location.downloadOnly,
+        desktop: !!location.desktop,
+        path: location.path || ''
       } : null
     };
     try {
@@ -584,10 +649,13 @@
     saveToLocation: saveToLocation,
     describeLocation: describeLocation,
     exportToDirectory: exportToDirectory,
+    exportToDesktop: exportToDesktop,
     exportByDownload: exportByDownload,
     saveDraft: saveDraft,
     loadDraft: loadDraft,
     clearDraft: clearDraft,
-    legacyProject: legacyProject
+    legacyProject: legacyProject,
+    canUseDesktop: canUseDesktop,
+    saveToDesktop: saveToDesktop
   };
 })(window);
