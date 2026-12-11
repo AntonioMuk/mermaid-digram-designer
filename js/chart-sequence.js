@@ -803,7 +803,14 @@
 
     if (hover && hover.kind === 'participant') {
       var hp = participantById(st, hover.id);
-      if (hp) {
+      if (hp && hover.dot && hover.y != null) {
+        var hy = U.clamp(hover.y, LIFELINE_TOP, bottom - 8);
+        layers.overlay.appendChild(U.svg('circle', {
+          cx: hp.x, cy: hy, r: 4,
+          fill: '#ffffff', stroke: pal.accent, 'stroke-width': 1.6,
+          'pointer-events': 'none'
+        }));
+      } else if (hp) {
         layers.overlay.appendChild(U.svg('line', {
           x1: hp.x, y1: LIFELINE_TOP, x2: hp.x, y2: bottom,
           stroke: pal.accent,
@@ -1030,9 +1037,9 @@
           var target = nearestParticipant(st, w.x);
           api.setHover(target ? { kind: 'participant', id: target.id } : null);
           if (target && target.id === from.id) {
-            api.setPreview({ type: 'self', x: from.x, y: startY, h: 30 });
+            api.setPreview({ type: 'self', x: from.x, y: startY, h: 30, startDot: { x: from.x, y: startY }, endDot: { x: from.x, y: startY + 30 } });
           } else {
-            api.setPreview({ type: 'line', x1: from.x, y1: startY, x2: w.x, y2: startY, arrow: true });
+            api.setPreview({ type: 'line', x1: from.x, y1: startY, x2: target ? target.x : w.x, y2: startY, arrow: true, startDot: { x: from.x, y: startY }, endDot: target ? { x: target.x, y: startY } : null });
           }
           api.render();
         },
