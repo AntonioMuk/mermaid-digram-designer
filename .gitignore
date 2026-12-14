@@ -69,3 +69,4 @@ blob-report/
 .env
 .env.*
 !.env.example
+posters
