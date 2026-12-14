@@ -128,6 +128,8 @@ The installer lets the user choose an install location, creates a `mermaid-digra
 
 The desktop wrapper enables file open/save, directory write, clipboard and download permissions at the packaging layer. Downloads are saved automatically to the system Downloads folder. `.desktop-build`, `.desktop-dist` and `releases` are build artifacts and are ignored by Git.
 
+The desktop build can open `.mdd` files directly: main menu → “Associate .mdd files with this app…” writes the association to the current user registry (HKCU, no admin rights needed), after which double-clicking a file or choosing this app in “Open with” works. Dropping a single `.mdd` onto the EXE or a shortcut also opens it. If the current project has unsaved changes, the same confirmation dialog appears. Re-run the menu item when the EXE moves to a new path.
+
 `build-installer.bat` also accepts `-Version`, `-PortableExe` and `-OutputDir`, for a different source or output location:
 
 ```powershell

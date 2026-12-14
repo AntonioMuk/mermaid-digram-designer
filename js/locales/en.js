@@ -76,6 +76,10 @@ window.I18nData.en = {
   '保存并继续': 'Save and continue',
   '已打开工程「%s」': 'Opened project "%s"',
   '打开失败：%s': 'Could not open: %s',
+  '将 .mdd 文件关联到本软件…': 'Associate .mdd files with this app…',
+  '已将 .mdd 文件关联到本软件，双击即可打开': '.mdd files now open with this app; just double-click one',
+  '已关联 .mdd 文件，双击即可打开': '.mdd files are already associated with this app',
+  '关联失败：%s': 'Could not set association: %s',
   '已关闭工程': 'Project closed',
   '重命名工程': 'Rename project',
   '工程目录与 .mdd 文件名不会自动改名；如需让文件名与名称一致，请使用「另存为」保存到新位置。':

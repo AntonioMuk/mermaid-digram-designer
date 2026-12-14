@@ -709,6 +709,48 @@
     });
   }
 
+  // 桌面外壳把 .mdd 作为启动参数传进来（双击关联文件、把文件拖到 EXE/快捷方式上），
+  // 走与「打开工程…」相同的未保存确认流程
+  function openProjectFromPayload(payload) {
+    if (!payload) return;
+    if (payload.error) {
+      toast(I18n.t('打开失败：%s', payload.error));
+      return;
+    }
+    if (!payload.text) return;
+    confirmUnsaved(function () {
+      try {
+        var next = Project.parseProject(payload.text);
+        var loc = {
+          file: null,
+          desktop: true,
+          path: payload.path || '',
+          fileName: payload.fileName || '',
+          dirName: '',
+          rootName: '',
+          downloadOnly: false
+        };
+        openProjectObject(next, loc, false);
+        toast(I18n.t('已打开工程「%s」', next.name));
+      } catch (err) {
+        toast(I18n.t('打开失败：%s', err && err.message ? err.message : err));
+      }
+    });
+  }
+
+  function associateProjectFile() {
+    if (!window.mddDesktop || typeof window.mddDesktop.associateProjectFile !== 'function') return;
+    window.mddDesktop.associateProjectFile().then(function (res) {
+      if (res && res.ok) {
+        toast(res.already ? '已关联 .mdd 文件，双击即可打开' : '已将 .mdd 文件关联到本软件，双击即可打开');
+      } else {
+        toast(I18n.t('关联失败：%s', (res && res.message) || '未知错误'));
+      }
+    }).catch(function (err) {
+      toast(I18n.t('关联失败：%s', err && err.message ? err.message : err));
+    });
+  }
+
   function closeProjectFlow() {
     if (!project) return;
     confirmUnsaved(function () {
@@ -3289,6 +3331,7 @@
     blank: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="10" height="14" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.8 6.6h4.4M6.8 9.4h4.4M6.8 12.2h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     template: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="11" y="3.2" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="3.2" y="11" width="5.8" height="5.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M13.9 11.4v5.2M11.3 14h5.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     open: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5V4.8c0-.5.4-.8.8-.8h3.4l1.6 1.8h7.4c.5 0 .8.3.8.8v1.1M3 6.5h13.2c.6 0 1 .5.9 1l-1.3 6.6c-.1.5-.5.9-1 .9H4.2c-.5 0-.9-.4-1-.9L1.9 7.5c-.1-.5.4-1 .9-1Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    link: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.4 11.6a3.2 3.2 0 0 0 4.5 0l2.1-2.1a3.2 3.2 0 0 0-4.5-4.5L9.3 6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M11.6 8.4a3.2 3.2 0 0 0-4.5 0l-2.1 2.1a3.2 3.2 0 0 0 4.5 4.5l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
     save: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h9.2L16.5 6v10.2c0 .4-.4.8-.8.8H4.3c-.5 0-.8-.4-.8-.8V3.8c0-.5.5-.8.5-.8Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6.4 3.2v4h6.4v-4M6.4 16.8v-5.6h7.2v5.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
     saveAs: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.2" y="3.2" width="9.6" height="9.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 16.8h8.2c.6 0 1.1-.5 1.1-1.1V7.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     download: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v8.6M6.8 8.8 10 12l3.2-3.2M4 13.4v2.2c0 .7.5 1.2 1.2 1.2h9.6c.7 0 1.2-.5 1.2-1.2v-2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -3313,6 +3356,10 @@
       },
       { label: '打开工程…', icon: MENU_ICONS.open, action: openProjectFlow }
     ];
+    // 桌面版才能写 Windows 文件关联，浏览器版不显示该项
+    if (window.mddDesktop && typeof window.mddDesktop.associateProjectFile === 'function') {
+      items.push({ label: '将 .mdd 文件关联到本软件…', icon: MENU_ICONS.link, action: associateProjectFile });
+    }
     if (!project) return items;
     // 无工程时隐藏与当前页/工程相关的操作，避免出现一排不可用项
     return items.concat([
@@ -3525,6 +3572,11 @@
     });
 
     $('btn-help').addEventListener('click', openHelpDialog);
+
+    // 桌面外壳在双击 .mdd 或把文件拖到 EXE 上时推送过来
+    if (window.mddDesktop && typeof window.mddDesktop.onExternalOpen === 'function') {
+      window.mddDesktop.onExternalOpen(openProjectFromPayload);
+    }
 
     refs.btnAppMenu.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     refs.btnAppMenu.addEventListener('click', toggleAppMenu);

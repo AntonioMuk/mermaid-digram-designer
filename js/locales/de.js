@@ -73,6 +73,10 @@ window.I18nData.de = {
   '保存并继续': 'Speichern und fortfahren',
   '已打开工程「%s」': 'Projekt „%s“ geöffnet',
   '打开失败：%s': 'Öffnen fehlgeschlagen: %s',
+  '将 .mdd 文件关联到本软件…': '.mdd-Dateien mit dieser App verknüpfen…',
+  '已将 .mdd 文件关联到本软件，双击即可打开': '.mdd-Dateien werden jetzt mit dieser App geöffnet – einfach doppelklicken',
+  '已关联 .mdd 文件，双击即可打开': '.mdd-Dateien sind bereits mit dieser App verknüpft',
+  '关联失败：%s': 'Verknüpfung fehlgeschlagen: %s',
   '已关闭工程': 'Projekt geschlossen',
   '重命名工程': 'Projekt umbenennen',
   '工程目录与 .mdd 文件名不会自动改名；如需让文件名与名称一致，请使用「另存为」保存到新位置。':

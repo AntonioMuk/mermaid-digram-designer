@@ -156,6 +156,7 @@ Copy-Item -LiteralPath $appIcon -Destination (Join-Path $BuildDir "app-icon.ico"
 
 $mainJs = @'
 const { app, BrowserWindow, Menu, protocol, session, ipcMain, dialog } = require("electron");
+const { spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 
@@ -185,6 +186,81 @@ if (process.env.PORTABLE_EXECUTABLE_DIR) {
 }
 
 let mainWindow = null;
+
+const PROJECT_EXT = ".mdd";
+const ASSOC_PROG_ID = "MermaidDesigner.mdd";
+
+function stripQuotes(value) {
+  const text = String(value == null ? "" : value);
+  if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) {
+    return text.slice(1, -1);
+  }
+  return text;
+}
+
+function isProjectFileArg(value) {
+  const file = stripQuotes(value);
+  if (!file || file.startsWith("-")) return false;
+  if (path.extname(file).toLowerCase() !== PROJECT_EXT) return false;
+  try {
+    return fs.statSync(file).isFile();
+  } catch (_) {
+    return false;
+  }
+}
+
+// 双击关联文件时 Windows 把路径追加到命令行；便携版启动器已把参数原样转发给内部 EXE
+function collectProjectPaths(argv) {
+  const out = [];
+  (argv || []).slice(1).forEach(function (value) {
+    const file = stripQuotes(value);
+    if (!isProjectFileArg(file)) return;
+    if (out.indexOf(file) < 0) out.push(file);
+  });
+  return out;
+}
+
+async function deliverProjectFile(target) {
+  if (!mainWindow || !target) return;
+  let payload;
+  try {
+    const text = await fs.promises.readFile(target, "utf8");
+    payload = { path: target, fileName: path.basename(target), text: text };
+  } catch (err) {
+    payload = { path: target, fileName: path.basename(target), error: (err && err.message) || "无法读取文件" };
+  }
+  const send = function () {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("mdd:open-external", payload);
+    }
+  };
+  // 页面还没加载完时先排队，等页面脚本注册好监听再发，避免请求丢失
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once("did-finish-load", send);
+  } else {
+    send();
+  }
+}
+
+function runReg(args) {
+  const res = spawnSync("reg.exe", args, { windowsHide: true, encoding: "utf8" });
+  if (res.error) throw res.error;
+  if (res.status !== 0) {
+    const detail = String(res.stderr || res.stdout || "").trim();
+    throw new Error(detail || ("注册表写入失败，退出码 " + res.status));
+  }
+}
+
+function queryRegDefault(key) {
+  const res = spawnSync("reg.exe", ["query", key, "/ve"], { windowsHide: true, encoding: "utf8" });
+  if (res.status !== 0) return "";
+  const line = String(res.stdout || "").split(/\r?\n/).find(function (item) {
+    return /REG_[A-Z_]+\s+/.test(item);
+  });
+  if (!line) return "";
+  const match = /REG_[A-Z_]+\s+([\s\S]+)$/.exec(line);
+  return match ? match[1].trim() : "";
+}
 
 function configurePermissions() {
   const ses = session.defaultSession;
@@ -338,6 +414,28 @@ function registerFileBridge() {
     }
     return { canceled: false, dir: base, count: written };
   });
+
+  // 把 .mdd 的打开方式指向本程序（写 HKCU，无需管理员）。
+  // 便携版进程自身运行在临时解压目录，必须用启动器的真实路径
+  ipcMain.handle("mdd:associate", async function () {
+    try {
+      if (!app.isPackaged) {
+        return { ok: false, message: "请在打包后的程序中设置文件关联" };
+      }
+      const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+      const commandKey = "HKCU\\Software\\Classes\\" + ASSOC_PROG_ID + "\\shell\\open\\command";
+      const already = queryRegDefault(commandKey).indexOf(exe) >= 0;
+      runReg(["add", "HKCU\\Software\\Classes\\.mdd", "/ve", "/d", ASSOC_PROG_ID, "/f"]);
+      runReg(["add", "HKCU\\Software\\Classes\\" + ASSOC_PROG_ID, "/ve", "/d", "Mermaid 工程", "/f"]);
+      runReg(["add", "HKCU\\Software\\Classes\\" + ASSOC_PROG_ID + "\\DefaultIcon", "/ve", "/d", '"' + exe + '",0', "/f"]);
+      runReg(["add", commandKey, "/ve", "/d", '"' + exe + '" "%1"', "/f"]);
+      // 通知资源管理器刷新关联图标
+      spawnSync("ie4uinit.exe", ["-show"], { windowsHide: true });
+      return { ok: true, exe: exe, already: already };
+    } catch (err) {
+      return { ok: false, message: (err && err.message) || String(err) };
+    }
+  });
 }
 
 function registerAppProtocol() {
@@ -377,10 +475,13 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on("second-instance", function () {
+  app.on("second-instance", function (_event, argv) {
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
+    // 已有一个实例时，双击 .mdd / 拖文件到 EXE 会走这里
+    const files = collectProjectPaths(argv);
+    if (files.length) deliverProjectFile(files[0]);
   });
 
   app.whenReady().then(function () {
@@ -389,6 +490,10 @@ if (!gotLock) {
     registerAppProtocol();
     registerFileBridge();
     createWindow();
+
+    // 把 .mdd 拖到 EXE（或通过文件关联双击启动）时，路径在启动参数里
+    const initialFiles = collectProjectPaths(process.argv);
+    if (initialFiles.length) deliverProjectFile(initialFiles[0]);
 
     app.on("activate", function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -414,6 +519,15 @@ contextBridge.exposeInMainWorld("mddDesktop", {
   },
   exportFiles: function (payload) {
     return ipcRenderer.invoke("mdd:export-files", payload);
+  },
+  onExternalOpen: function (callback) {
+    if (typeof callback !== "function") return;
+    ipcRenderer.on("mdd:open-external", function (_event, payload) {
+      callback(payload);
+    });
+  },
+  associateProjectFile: function () {
+    return ipcRenderer.invoke("mdd:associate");
   }
 });
 '@
