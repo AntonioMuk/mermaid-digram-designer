@@ -392,8 +392,11 @@
       (text.charAt(0) === "'" && text.charAt(text.length - 1) === "'")) {
       text = text.slice(1, -1);
     }
-    text = text.replace(/&quot;/g, '"').replace(/<br\s*\/?>/gi, ' ').replace(/\\"/g, '"');
-    return text.trim();
+    text = text.replace(/&quot;/g, '"').replace(/<br\s*\/?>/gi, '\n').replace(/\\"/g, '"');
+    // Mermaid 用 <br/> 表示换行，逐行去掉首尾空白后按行保留，导出时会重新拼回一行
+    return text.split('\n').map(function (line) {
+      return line.trim();
+    }).join('\n').trim();
   }
 
   function parseEndpoint(raw, defs) {
@@ -442,7 +445,72 @@
     return id;
   }
 
-  var EDGE_RE = /^(.+?)\s*(-\.->|==>|<-->|-->|---|-\.-|===|--x|--o|~~~)\s*(?:\|([^|]*)\|\s*)?(.+)$/;
+  // Mermaid 支持链式写法（A --> B --> C）和隐形连线 ~~~，先把一条语句按连线拆成
+  // 「节点-连线-节点…」。方括号和引号里的内容不参与拆分，避免把节点文字当成连线。
+  var CHAIN_OPS = ['<-->', '-.->', '==>', '-->', '--x', '--o', '---', '-.-', '===', '~~~'];
+
+  function splitChain(statement) {
+    var parts = [];
+    var buf = '';
+    var depth = 0;
+    var quote = '';
+    var pendingOp = null;
+    var pendingLabel = '';
+    var i = 0;
+    while (i < statement.length) {
+      var ch = statement.charAt(i);
+      if (quote) {
+        buf += ch;
+        if (ch === quote) quote = '';
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        buf += ch;
+        i++;
+        continue;
+      }
+      if (ch === '[' || ch === '(' || ch === '{') {
+        depth++;
+        buf += ch;
+        i++;
+        continue;
+      }
+      if (ch === ']' || ch === ')' || ch === '}') {
+        if (depth) depth--;
+        buf += ch;
+        i++;
+        continue;
+      }
+      if (!depth) {
+        var op = null;
+        for (var oi = 0; oi < CHAIN_OPS.length; oi++) {
+          if (statement.substr(i, CHAIN_OPS[oi].length) === CHAIN_OPS[oi]) {
+            op = CHAIN_OPS[oi];
+            break;
+          }
+        }
+        if (op) {
+          parts.push({ text: buf, op: pendingOp, label: pendingLabel });
+          buf = '';
+          pendingOp = op;
+          pendingLabel = '';
+          i += op.length;
+          var lm = statement.slice(i).match(/^\s*\|([^|]*)\|/);
+          if (lm) {
+            pendingLabel = lm[1];
+            i += lm[0].length;
+          }
+          continue;
+        }
+      }
+      buf += ch;
+      i++;
+    }
+    parts.push({ text: buf, op: pendingOp, label: pendingLabel });
+    return parts;
+  }
 
   function parseFlowchart(text) {
     var defs = new Map();
@@ -470,7 +538,7 @@
           gid = withBrackets[1].trim();
           title = cleanLabel(withBrackets[2]);
         }
-        var item = { id: gid, title: title, ids: [] };
+        var item = { id: gid, title: title, ids: [], dir: '' };
         subgraphs.push(item);
         stack.push(item);
         return;
@@ -479,25 +547,33 @@
         stack.pop();
         return;
       }
-      if (/^(direction|classDef|class|style|linkStyle|click|accTitle|accDescr|title)\b/i.test(s)) return;
-
-      var m = s.match(EDGE_RE);
-      if (m) {
-        var leftId = parseEndpoint(m[1], defs);
-        var rightId = parseEndpoint(m[4], defs);
-        if (leftId && rightId) {
-          markMember(leftId);
-          markMember(rightId);
-          edges.push({
-            from: leftId,
-            to: rightId,
-            connector: m[2],
-            label: cleanLabel(m[3] || '')
-          });
-        }
+      var dirMatch = s.match(/^direction\s+(TB|BT|LR|RL)\s*$/i);
+      if (dirMatch) {
+        // 只记录层内排列方向，布局时决定层级子模块横排还是竖排
+        if (stack.length) stack[stack.length - 1].dir = dirMatch[1].toUpperCase();
         return;
       }
-      markMember(parseEndpoint(s, defs));
+      if (/^(classDef|class|style|linkStyle|click|accTitle|accDescr|title)\b/i.test(s)) return;
+
+      var prevId = null;
+      splitChain(s).forEach(function (part) {
+        var id = parseEndpoint(part.text, defs);
+        if (!id) {
+          prevId = null;
+          return;
+        }
+        markMember(id);
+        if (prevId && part.op) {
+          edges.push({
+            from: prevId,
+            to: id,
+            connector: part.op,
+            label: cleanLabel(part.label || ''),
+            invisible: part.op === '~~~'
+          });
+        }
+        prevId = id;
+      });
     });
 
     if (!defs.size) {
@@ -528,6 +604,7 @@
     var defs = parsed.defs;
 
     var layerOfDef = new Map();
+    var isLayerId = new Set();
     if (expected === 'framework' && parsed.subgraphs && parsed.subgraphs.length) {
       var layerCfg = chart.nodeKinds.layer;
       parsed.subgraphs.forEach(function (sg, li) {
@@ -540,12 +617,17 @@
           h: layerCfg.h,
           text: sg.title || '层' + (li + 1)
         };
+        if (sg.dir) layerNode.dir = sg.dir;
         nodes.push(layerNode);
+        // subgraph 本身也可以作为连线端点（层与层之间的依赖）
+        isLayerId.add(sg.id);
+        idMap.set(sg.id, layerNode.id);
         (sg.ids || []).forEach(function (did) { layerOfDef.set(did, layerNode); });
       });
     }
 
     defs.forEach(function (def) {
+      if (isLayerId.has(def.id)) return;
       var kind;
       if (expected === 'hierarchy') {
         kind = 'hier';
@@ -568,12 +650,17 @@
         h: cfg.h,
         text: def.text || def.id
       };
+      // 层内模块必须挂到层容器上，后续拖动、自动尺寸和导入导出都依赖这个归属
+      if (owner) n.containerId = owner.id;
       global.Render.fitNode(n, cfg);
       nodes.push(n);
       idMap.set(def.id, n.id);
     });
 
-    var edges = parsed.edges.map(function (e) {
+    var edges = parsed.edges.filter(function (e) {
+      // ~~~ 是隐形连线，只用于控制排列顺序，不画成箭头
+      return !e.invisible;
+    }).map(function (e) {
       var kind;
       var text = e.label || '';
       if (expected === 'hierarchy') {
@@ -601,9 +688,6 @@
 
     var st = { nodes: nodes, edges: edges, view: { x: 0, y: 0, k: 1 } };
     if (typeof chart.autoLayout === 'function') chart.autoLayout(st);
-    nodes.forEach(function (n) {
-      global.Render.fitNode(n, chart.nodeKinds[n.kind]);
-    });
     return st;
   }
 

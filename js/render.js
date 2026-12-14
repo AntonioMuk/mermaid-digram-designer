@@ -178,7 +178,7 @@
     return null;
   }
 
-  function edgeGeom(chart, st, edge) {
+  function edgeGeom(chart, st, edge, live) {
     var a = nodeById(st, edge.from);
     var b = nodeById(st, edge.to);
     if (!a || !b) return null;
@@ -219,9 +219,14 @@
       return { d: d, p1: p1, p2: p2, label: label, dashed: dashed, cfg: cfg, a: a, b: b };
     }
 
-    var supportsAnchor = chart.id === 'dfd' || chart.id === 'framework';
+    var supportsAnchor = chart.id === 'dfd' || chart.id === 'framework' || chart.id === 'usecase';
     p1 = anchoredBorderPoint(a, aShape, supportsAnchor ? edge.fromAnchor : null, b.x, b.y);
     p2 = anchoredBorderPoint(b, bShape, supportsAnchor ? edge.toAnchor : null, a.x, a.y);
+    // 拖动端点时这一端直接停在光标处，另一端仍贴在图形边框上
+    if (live) {
+      if (live.end === 'from') p1 = { x: live.point.x, y: live.point.y };
+      else p2 = { x: live.point.x, y: live.point.y };
+    }
 
     var reverse = null;
     if (cfg.route !== 'curve' && cfg.route !== 'tree') {
@@ -233,7 +238,7 @@
         }
       }
     }
-    if (reverse) {
+    if (reverse && !live) {
       // 双向连线：线条与箭头各自沿法线偏移 6px，避免两个方向完全重叠
       var rvx = p2.x - p1.x;
       var rvy = p2.y - p1.y;
@@ -258,7 +263,7 @@
         x: 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x,
         y: 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y
       };
-    } else if (supportsAnchor && edge.curve && isFinite(edge.curve.x) && isFinite(edge.curve.y)) {
+    } else if (!live && supportsAnchor && edge.curve && isFinite(edge.curve.x) && isFinite(edge.curve.y)) {
       var ccx = edge.curve.x;
       var ccy = edge.curve.y;
       d = 'M' + p1.x + ',' + p1.y + ' Q' + ccx + ',' + ccy + ' ' + p2.x + ',' + p2.y;
@@ -457,26 +462,29 @@
       }));
     }
 
-    var ports = [
-      { side: 'top', cx: node.x, cy: y },
-      { side: 'right', cx: x + w, cy: node.y },
-      { side: 'bottom', cx: node.x, cy: y + h },
-      { side: 'left', cx: x, cy: node.y }
-    ];
-    ports.forEach(function (p) {
-      g.appendChild(U.svg('circle', {
-        class: 'c-port',
-        'data-hit': 'handle',
-        'data-id': node.id,
-        'data-side': p.side,
-        cx: p.cx,
-        cy: p.cy,
-        r: 5,
-        fill: U.palette().gripFill,
-        stroke: accentColor(),
-        'stroke-width': 1.8
-      }));
-    });
+    // 系统边界是容器，不作为连线端点，不提供四个方向的连线锚点
+    if (shape !== 'boundary') {
+      var ports = [
+        { side: 'top', cx: node.x, cy: y },
+        { side: 'right', cx: x + w, cy: node.y },
+        { side: 'bottom', cx: node.x, cy: y + h },
+        { side: 'left', cx: x, cy: node.y }
+      ];
+      ports.forEach(function (p) {
+        g.appendChild(U.svg('circle', {
+          class: 'c-port',
+          'data-hit': 'handle',
+          'data-id': node.id,
+          'data-side': p.side,
+          cx: p.cx,
+          cy: p.cy,
+          r: 5,
+          fill: U.palette().gripFill,
+          stroke: accentColor(),
+          'stroke-width': 1.8
+        }));
+      });
+    }
 
     if (selected && (shape === 'layer' || shape === 'boundary' || (chart.containerKinds && chart.containerKinds[node.kind]))) {
       [['nw', x, y], ['ne', x + w, y], ['sw', x, y + h], ['se', x + w, y + h]].forEach(function (hd) {
@@ -501,7 +509,8 @@
   }
 
   function drawEdge(chart, st, edge, sel, layer, opts) {
-    var geom = edgeGeom(chart, st, edge);
+    var live = opts && opts.live && opts.live.id === edge.id ? opts.live : null;
+    var geom = edgeGeom(chart, st, edge, live);
     if (!geom) return;
 
     var selected = !!(sel && sel.kind === 'edge' && sel.id === edge.id);
@@ -531,6 +540,18 @@
     };
     if (geom.dashed) pathAttrs['stroke-dasharray'] = '7 5';
     if (marker) pathAttrs['marker-end'] = marker;
+    if (selected) {
+      // 选中态只在线条上加一层柔光，不再画包围框
+      g.appendChild(U.svg('path', {
+        d: geom.d,
+        fill: 'none',
+        stroke: accent,
+        'stroke-width': 7,
+        'stroke-linecap': 'round',
+        opacity: 0.16,
+        'pointer-events': 'none'
+      }));
+    }
     g.appendChild(U.svg('path', pathAttrs));
 
     if (edge.text && !(opts && opts.editId === edge.id)) {
@@ -553,7 +574,9 @@
       labelCache.set(edge.id, geom.label);
     }
 
-    if (selected && ((chart.id === 'dfd' && edge.kind === 'flow') || chart.id === 'framework')) {
+    // 连线中点的「曲直」拖拽手柄：框架图/数据流图之外，用例图的四种连线（关联/包含/扩展/泛化）
+    // 也允许拖此点把直线拉成曲线（再右键「恢复直线」还原）
+    if (selected && ((chart.id === 'dfd' && edge.kind === 'flow') || chart.id === 'framework' || chart.id === 'usecase')) {
       var hp = geom.label;
       var hg = U.svg('g', { 'data-hit': 'edge-curve', 'data-id': edge.id, class: 'edge-curve-handle' });
       hg.appendChild(U.svg('circle', {

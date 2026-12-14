@@ -386,6 +386,7 @@ window.I18nData.de = {
   '这两个图形之间已有连线': 'Diese Formen sind bereits verbunden',
   '已建立连线': 'Verbindung erstellt',
   '数据流端点已改接': 'Flussende neu verbunden',
+  '连线端点已改接': 'Verbindungsende neu verbunden',
   '已自动排列': 'Automatisch angeordnet',
   // ---- template sample text ----
   '表现层': 'Präsentationsschicht',

@@ -331,6 +331,9 @@ button { font-family: inherit; }
 .endpoint { cursor: grab; }
 .endpoint:active { cursor: grabbing; }
 
+/* 拖线 / 拖动端点离开图形后，光标提示可以自由连接 */
+body.is-connecting, body.is-connecting * { cursor: crosshair !important; }
+
 .seq-lifeline-handle { cursor: ns-resize; }
 .seq-block-title { cursor: text; }
 

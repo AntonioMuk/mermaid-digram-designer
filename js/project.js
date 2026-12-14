@@ -77,10 +77,12 @@
       pages: {},
       lastActive: {},
       active: { type: 'sequence', pageId: null },
-      structureDirty: true
+      structureDirty: false
     };
     TYPES.forEach(function (t) {
       var page = makePage(t, typeName(t) + ' 1', fromTemplate);
+      // 刚创建的工程还没做过任何编辑，不标记未保存；首次编辑才会出现 *
+      page.dirty = false;
       project.pages[t] = [page];
       project.lastActive[t] = page.id;
     });
@@ -551,6 +553,7 @@
       project: serialize(project),
       dirtyPages: dirtyPages,
       structureDirty: !!project.structureDirty,
+      dirtyModel: 2,
       location: location ? {
         fileName: location.fileName || '',
         dirName: location.dirName || '',
@@ -574,11 +577,13 @@
       var payload = JSON.parse(raw);
       if (!payload || !payload.project) return null;
       var project = parseProject(JSON.stringify(payload.project));
-      var dirty = payload.dirtyPages || [];
+      // 旧草稿把所有页都标成未保存（新建工程时留下的），恢复时忽略这些标记，避免打开就一片 *
+      var legacyDirty = payload.dirtyModel !== 2;
+      var dirty = legacyDirty ? [] : (payload.dirtyPages || []);
       TYPES.forEach(function (t) {
         (project.pages[t] || []).forEach(function (p) { p.dirty = dirty.indexOf(p.id) >= 0; });
       });
-      project.structureDirty = !!payload.structureDirty;
+      project.structureDirty = legacyDirty ? false : !!payload.structureDirty;
       return { project: project, location: payload.location || null };
     } catch (e) {
       return null;

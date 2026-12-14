@@ -404,6 +404,7 @@ window.I18nData.en = {
   '这两个图形之间已有连线': 'These shapes are already connected',
   '已建立连线': 'Connector created',
   '数据流端点已改接': 'Flow endpoint reconnected',
+  '连线端点已改接': 'Connection endpoint reconnected',
   '已自动排列': 'Auto-arranged',
   '该位置为只读，无法写入': 'The location is read-only',
   // ---- template sample text ----

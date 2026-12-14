@@ -170,6 +170,20 @@
           }
         });
       });
+      items.push({
+        label: '恢复直线',
+        icon: U.menuIcons.lineSolid,
+        disabled: !item.fromAnchor && !item.toAnchor && !item.curve,
+        action: function () {
+          App.mutate(function (s) {
+            var e = s.edges.find(function (x) { return x.id === item.id; });
+            if (!e) return;
+            e.fromAnchor = null;
+            e.toAnchor = null;
+            delete e.curve;
+          });
+        }
+      });
       items.push({ sep: true });
       items.push({ label: '删除连线', danger: true, action: function () { App.deleteObject('edge', item.id); } });
       return items;

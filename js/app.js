@@ -66,6 +66,7 @@
   var editing = null;
   var drag = null;
   var preview = null;
+  var liveEdgeDrag = null;   // 拖动连线端点时让这一端直接停在光标处的临时状态
   var hover = null;
   var lastTap = null;
   var spaceDown = false;
@@ -1165,7 +1166,7 @@
     if (type === 'sequence') {
       S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId }, refs.layers);
     } else {
-      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId });
+      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag });
     }
     if (preview) drawPreview();
     if (multiSel.length) drawMultiSelection();
@@ -1717,6 +1718,26 @@
     var h = cfg.h;
     var wantX = world ? world.x : worldCenter().x;
     var wantY = world ? world.y : worldCenter().y;
+    if (type === 'usecase' && kind === 'boundary') {
+      // 新建系统边界默认避开已有参与者，否则边界把参与者罩住，看起来像参与者被放进了系统里
+      var actorsNear = state.nodes.filter(function (n) { return n.kind === 'actor'; });
+      var keepOut = 40;
+      for (var guard = 0; guard <= actorsNear.length; guard++) {
+        var overlap = null;
+        for (var ai = 0; ai < actorsNear.length; ai++) {
+          var actor = actorsNear[ai];
+          if (Math.abs(actor.x - wantX) < (actor.w + w) / 2 + keepOut &&
+            Math.abs(actor.y - wantY) < (actor.h + h) / 2 + keepOut) {
+            overlap = actor;
+            break;
+          }
+        }
+        if (!overlap) break;
+        // 与参与者同位置时优先推到右侧，避免边界被顶到画布左侧之外
+        var away = wantX < overlap.x ? -1 : 1;
+        wantX = overlap.x + away * ((overlap.w + w) / 2 + keepOut);
+      }
+    }
     var spot = findFreeSpot(wantX, wantY, w, h, isContainerShape(cfg.shape));
     if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) spot = { x: wantX, y: wantY };
     var freeActor = type === 'usecase' && kind === 'actor';
@@ -2285,6 +2306,8 @@
   }
 
   function drawSelectionOutline(item) {
+    // 连线由 drawEdge 自身加柔光高亮，不再套一个外框
+    if (item.kind === 'edge') return;
     var pal = U.palette();
     var hit = item.kind === 'rect' ? 'rect-bg' : item.kind;
     var el = refs.svg.querySelector('[data-hit="' + hit + '"][data-id="' + item.id + '"]');
@@ -2690,11 +2713,18 @@
         preview = { type: 'line', x1: from.x, y1: from.y, x2: w.x, y2: w.y };
         target = findNodeAt(w.x, w.y, from.id);
         hover = target ? { kind: 'node', id: target.id } : null;
+        document.body.classList.add('is-connecting');
         renderAll();
       },
       onUp: function (w) {
         preview = null;
         hover = null;
+        document.body.classList.remove('is-connecting');
+        // 只是点了一下靶点（含双击）不算拖线，避免误连到所在容器
+        if (Math.hypot(w.x - start.x, w.y - start.y) < 6) {
+          renderAll();
+          return;
+        }
         var found = findNodeAt(w.x, w.y, from.id);
         if (!found) {
           renderAll();
@@ -2722,21 +2752,153 @@
     var edge = state.edges.find(function (x) { return x.id === edgeId; });
     if (!edge) return;
     var node = Render.nodeById(state, end === 'from' ? edge.from : edge.to);
-    if ((type === 'dfd' || type === 'framework') && node) {
+    if ((type === 'dfd' || type === 'framework' || type === 'usecase') && node) {
       var anchorKey = end + 'Anchor';
-      var anchorMoved = false;
+      var otherId = end === 'from' ? edge.to : edge.from;
+      var originEnd = end === 'from' ? edge.from : edge.to;
+      var origin = edge[anchorKey] ? { x: edge[anchorKey].x, y: edge[anchorKey].y } : null;
+      var originCurve = edge.curve ? { x: edge.curve.x, y: edge.curve.y } : null;
+      var liveId = null;
+      var previewed = false;
+      var start = null;
+      var changed = false;
+
+      // 指针留在图形内时只调整箭头落在边框的位置；拖出图形后端点跟着光标走，
+      // 一旦落到别的图形上就立即按新目标渲染连线，松手才提交。
+      function insideNode(w) {
+        return Math.abs(w.x - node.x) <= node.w / 2 + 8 && Math.abs(w.y - node.y) <= node.h / 2 + 8;
+      }
+      function rewireTarget(w) {
+        if (insideNode(w)) return null;
+        var found = findNodeAt(w.x, w.y, node.id);
+        // 不能接回连线的另一端（会变成自环），也不能接到系统边界/层这类容器上
+        if (!found || found.id === otherId) return null;
+        return isContainerKind(found.kind) ? null : found;
+      }
+      function isDuplicated(targetId) {
+        var nextFrom = end === 'from' ? targetId : edge.from;
+        var nextTo = end === 'to' ? targetId : edge.to;
+        return state.edges.some(function (x) {
+          return x.id !== edge.id && x.from === nextFrom && x.to === nextTo && x.kind === edge.kind;
+        });
+      }
+      function setAnchor(w) {
+        var dx = w.x - node.x;
+        var dy = w.y - node.y;
+        var ratio = Math.max(Math.abs(dx) / Math.max(1, node.w / 2), Math.abs(dy) / Math.max(1, node.h / 2));
+        if (ratio > 1) {
+          dx /= ratio;
+          dy /= ratio;
+        }
+        if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) dy = 1;
+        edge[anchorKey] = { x: Math.round(dx * 100) / 100, y: Math.round(dy * 100) / 100 };
+      }
+      // 拖出图形后不再改写锚点，改由 liveEdgeDrag 把这一端直接画在光标上
+      function endLiveDrag() {
+        liveEdgeDrag = null;
+        document.body.classList.remove('is-connecting');
+      }
+      // 预览改接：直接换掉这一端的目标图形，锚点和弯曲点暂时让位给新图形
+      function previewWire(targetId) {
+        if (liveId !== targetId) {
+          delete edge[anchorKey];
+          delete edge.curve;
+          edge[end] = targetId;
+          liveId = targetId;
+          previewed = true;
+        }
+        hover = { kind: 'node', id: targetId };
+      }
+      // 恢复到拖动前的连接（目标、锚点、弯曲点），用于取消改接
+      function restoreOrigin() {
+        edge[end] = originEnd;
+        if (origin) edge[anchorKey] = origin;
+        else delete edge[anchorKey];
+        if (originCurve) edge.curve = originCurve;
+        else delete edge.curve;
+        liveId = null;
+      }
+      function revertWire() {
+        if (!liveId) return;
+        restoreOrigin();
+      }
+      // 取消改接时把拖动过程占用的撤销点退掉，避免撤销按钮点一下却没有任何变化
+      function dropUndoPoint() {
+        if (!changed) return;
+        var h = histories[currentPageId];
+        if (h && h.undo.length) h.undo.pop();
+        updateHistoryButtons();
+        changed = false;
+      }
+
       startDrag({
         onMove: function (w) {
-          if (!anchorMoved && Math.hypot(w.x - node.x, w.y - node.y) < 1) return;
-          if (!anchorMoved) { anchorMoved = true; pushUndo(); }
-          var dx = w.x - node.x;
-          var dy = w.y - node.y;
-          if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) dy = 1;
-          edge[anchorKey] = { x: Math.round(dx * 100) / 100, y: Math.round(dy * 100) / 100 };
+          if (!start) {
+            start = { x: w.x, y: w.y };
+            return;
+          }
+          if (!changed && Math.hypot(w.x - start.x, w.y - start.y) < 2) return;
+          if (!changed) { changed = true; pushUndo(); }
+          var target = rewireTarget(w);
+          document.body.classList.toggle('is-connecting', !insideNode(w));
+          if (target && !isDuplicated(target.id)) {
+            liveEdgeDrag = null;
+            previewWire(target.id);
+          } else {
+            revertWire();
+            hover = null;
+            if (insideNode(w)) {
+              liveEdgeDrag = null;
+              setAnchor(w);
+            } else {
+              liveEdgeDrag = { id: edge.id, end: end, point: { x: w.x, y: w.y } };
+            }
+          }
           renderAll();
         },
-        onUp: function () { if (anchorMoved) saveState(); renderAll(); }
+        onUp: function (w) {
+          hover = null;
+          endLiveDrag();
+          if (!changed) {
+            // 只是点了一下靶点：不改连接也不调锚点
+            revertWire();
+            renderAll();
+            return;
+          }
+          var target = rewireTarget(w);
+          if (target && !isDuplicated(target.id)) {
+            if (liveId !== target.id) previewWire(target.id);
+            // 旧锚点属于原图形、旧弯曲点也已失效，改接后统一清掉
+            delete edge[anchorKey];
+            delete edge.curve;
+            sel = { kind: 'edge', id: edge.id };
+            renderAll();
+            saveState();
+            toast('连线端点已改接');
+            return;
+          }
+          if (target) {
+            // 目标之间已有同类连线：同样算连接不成立，恢复原连接
+            restoreOrigin();
+            dropUndoPoint();
+            if (previewed) persistDraft();
+            renderAll();
+            toast('这两个图形之间已有连线');
+            return;
+          }
+          if (!insideNode(w)) {
+            // 松手在空白处：新连接不成立，整条线恢复到拖动前的样子，也不占用撤销点
+            restoreOrigin();
+            dropUndoPoint();
+            if (previewed) persistDraft();
+            renderAll();
+            return;
+          }
+          renderAll();
+          saveState();
+        }
       });
+      renderAll();
       return;
     }
     var other = Render.nodeById(state, end === 'from' ? edge.to : edge.from);
@@ -2763,7 +2925,7 @@
         edge[end] = found.id;
         renderAll();
         saveState();
-        toast('数据流端点已改接');
+        toast('连线端点已改接');
       }
     });
     renderAll();
@@ -4005,6 +4167,7 @@
       '</div>',
       '<div class="help-section"><h3>通用操作</h3><ul>',
       '<li>双击图形或连线编辑文字；Delete 键删除选中项</li>',
+      '<li>选中数据流图 / 框架图 / 用例图的连线后，两端圆点可在图形边缘微调落点；拖到其他图形上松手即改接起点或终点，松手处不是可连接的图形则保持原连接</li>',
       '<li>滚轮缩放；按住空格或鼠标中键平移画布；Ctrl+Z 撤销，Ctrl+Y 重做</li>',
       '<li>Ctrl+S 保存，Ctrl+Shift+S 另存为；刷新后自动恢复本地草稿</li>',
       '<li>浏览器会在选择文件、写盘、读取剪贴板时请求一次授权，这是浏览器限制；导入 Mermaid 也可用 Ctrl+V 粘贴</li>',

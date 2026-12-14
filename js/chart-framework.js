@@ -97,6 +97,152 @@
       return 'call';
     },
 
+    // 导入或手动重排：层从上到下堆叠，层内模块按顺序横排（写了 direction TB 的层改竖排），
+    // 层尺寸贴着子内容计算，同一层内的模块统一宽高，避免长短文字把一排放得参差不齐。
+    autoLayout: function (st) {
+      var nodes = st.nodes || [];
+      var PAD = chart.containerPadding;
+      var MIN = chart.containerMin;
+      var GAP = 32;
+      var LAYER_GAP = 56;
+
+      nodes.forEach(function (n) {
+        global.Render.fitNode(n, chart.nodeKinds[n.kind]);
+      });
+
+      var children = new Map();
+      nodes.forEach(function (n) {
+        var pid = n.containerId || '';
+        if (!children.has(pid)) children.set(pid, []);
+        children.get(pid).push(n);
+      });
+
+      function kidsOf(id) {
+        return (children.get(id) || []).slice();
+      }
+      function isLayer(n) {
+        return n.kind === 'layer';
+      }
+      function flowDir(layer) {
+        return layer.dir === 'TB' ? 'TB' : 'LR';
+      }
+      var sizes = new Map();
+      function boxOf(item) {
+        return isLayer(item) ? sizes.get(item.id) : item;
+      }
+      function spanOf(kids, dir) {
+        var span = { w: 0, h: 0 };
+        kids.forEach(function (kid, idx) {
+          var box = boxOf(kid);
+          if (dir === 'TB') {
+            span.h += box.h + (idx ? GAP : 0);
+            span.w = Math.max(span.w, box.w);
+          } else {
+            span.w += box.w + (idx ? GAP : 0);
+            span.h = Math.max(span.h, box.h);
+          }
+        });
+        return span;
+      }
+
+      function measure(layer) {
+        if (sizes.has(layer.id)) return sizes.get(layer.id);
+        var kids = kidsOf(layer.id);
+        var modW = 0;
+        var modH = 0;
+        kids.forEach(function (kid) {
+          if (isLayer(kid)) {
+            measure(kid);
+            return;
+          }
+          modW = Math.max(modW, kid.w);
+          modH = Math.max(modH, kid.h);
+        });
+        if (modW || modH) {
+          kids.forEach(function (kid) {
+            if (isLayer(kid)) return;
+            kid.w = modW;
+            kid.h = modH;
+          });
+        }
+        var span = spanOf(kids, flowDir(layer));
+        var size = {
+          w: U.snap(Math.max(MIN.w, span.w + PAD.l + PAD.r), 2),
+          h: U.snap(Math.max(MIN.h, span.h + PAD.t + PAD.b), 2)
+        };
+        sizes.set(layer.id, size);
+        return size;
+      }
+
+      function place2(item, cx, cy) {
+        if (isLayer(item)) {
+          place(item, cx, cy);
+          return;
+        }
+        item.x = U.snap(cx, 2);
+        item.y = U.snap(cy, 2);
+      }
+
+      function place(layer, cx, cy) {
+        var size = sizes.get(layer.id);
+        layer.x = U.snap(cx, 2);
+        layer.y = U.snap(cy, 2);
+        layer.w = size.w;
+        layer.h = size.h;
+        var kids = kidsOf(layer.id);
+        if (!kids.length) return;
+        var dir = flowDir(layer);
+        var span = spanOf(kids, dir);
+        var startX = layer.x - size.w / 2 + PAD.l + (size.w - PAD.l - PAD.r - span.w) / 2;
+        var startY = layer.y - size.h / 2 + PAD.t + (size.h - PAD.t - PAD.b - span.h) / 2;
+        var ax = startX;
+        var ay = startY;
+        kids.forEach(function (kid) {
+          var box = boxOf(kid);
+          if (dir === 'TB') {
+            place2(kid, layer.x, ay + box.h / 2);
+            ay += box.h + GAP;
+          } else {
+            place2(kid, ax + box.w / 2, startY + span.h / 2);
+            ax += box.w + GAP;
+          }
+        });
+      }
+
+      var roots = kidsOf('');
+      var layers = roots.filter(isLayer);
+      var loose = roots.filter(function (n) { return !isLayer(n); });
+      var widest = 0;
+      layers.forEach(function (layer) {
+        widest = Math.max(widest, measure(layer).w);
+      });
+      var top = 0;
+      layers.forEach(function (layer) {
+        var size = sizes.get(layer.id);
+        place(layer, widest / 2, top + size.h / 2);
+        top += size.h + LAYER_GAP;
+      });
+
+      if (!loose.length) return;
+      // 没有归属层的模块单独排一行，避免堆叠在原点
+      var modW = 0;
+      var modH = 0;
+      loose.forEach(function (n) {
+        modW = Math.max(modW, n.w);
+        modH = Math.max(modH, n.h);
+      });
+      loose.forEach(function (n) {
+        n.w = modW;
+        n.h = modH;
+      });
+      var totalW = loose.length * modW + (loose.length - 1) * GAP;
+      var baseX = (widest || totalW) / 2 - totalW / 2;
+      loose.forEach(function (n, i) {
+        n.x = U.snap(baseX + i * (modW + GAP) + modW / 2, 2);
+        n.y = U.snap(top + modH / 2, 2);
+      });
+    },
+
     createMenu: function () {
       return [
         { label: '新建层', action: function () { App.addNode('layer', null); } },

@@ -386,6 +386,7 @@ window.I18nData.es = {
   '这两个图形之间已有连线': 'Estas formas ya están conectadas',
   '已建立连线': 'Conector creado',
   '数据流端点已改接': 'Extremo del flujo reconectado',
+  '连线端点已改接': 'Extremo de la conexión reconectado',
   '已自动排列': 'Ordenado automáticamente',
   // ---- template sample text ----
   '表现层': 'Capa de presentación',
