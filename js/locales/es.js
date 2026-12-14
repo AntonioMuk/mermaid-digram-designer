@@ -240,6 +240,8 @@ window.I18nData.es = {
   '已新建页「%s」': 'Página creada "%s"',
   '已复制页「%s」': 'Página duplicada "%s"',
   '自动编号': 'Numeración automática',
+  '流程运行': 'Flujo en ejecución',
+  '在连线上显示数据流动动画': 'Mostrar animación de flujo de datos en las conexiones',
   '可选': 'Opcional',
   '创建分组': 'Crear grupo',
   '已创建分组': 'Grupo creado',

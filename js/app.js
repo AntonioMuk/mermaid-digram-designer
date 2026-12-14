@@ -73,6 +73,7 @@
   var saveTimer = null;
   var tipTimer = null;
   var showActivation = localStorage.getItem('mermaid-designer:activation') !== '0';
+  var showFlow = localStorage.getItem('mermaid-designer:flow') === '1';   // 数据流图：连线流动动画
 
   var refs = {};
 
@@ -103,6 +104,8 @@
     refs.chkActivation = $('chk-activation');
     refs.autonumberToggle = $('autonumber-toggle');
     refs.chkAutonumber = $('chk-autonumber');
+    refs.flowToggle = $('flow-toggle');
+    refs.chkFlow = $('chk-flow');
     refs.btnZoomReset = $('btn-zoom-reset');
     refs.zoomLabel = $('zoom-label');
     refs.toolbar = $('toolbar');
@@ -1142,6 +1145,8 @@
     refs.chkActivation.checked = showActivation;
     if (refs.autonumberToggle) refs.autonumberToggle.hidden = type !== 'sequence';
     if (refs.chkAutonumber) refs.chkAutonumber.checked = !state || state.autonumber !== false;
+    if (refs.flowToggle) refs.flowToggle.hidden = type !== 'dfd';
+    if (refs.chkFlow) refs.chkFlow.checked = showFlow;
     refs.btnLayout.hidden = typeof chart.autoLayout !== 'function';
     refs.btnDelete.disabled = !sel && !multiSel.length;
     syncSequenceGroupToolColors();
@@ -1166,7 +1171,7 @@
     if (type === 'sequence') {
       S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId }, refs.layers);
     } else {
-      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag });
+      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag, flow: showFlow && type === 'dfd' });
     }
     if (preview) drawPreview();
     if (multiSel.length) drawMultiSelection();
@@ -3511,6 +3516,12 @@
       state.autonumber = refs.chkAutonumber.checked;
       renderAll();
       saveState();
+    });
+
+    refs.chkFlow.addEventListener('change', function () {
+      showFlow = refs.chkFlow.checked;
+      localStorage.setItem('mermaid-designer:flow', showFlow ? '1' : '0');
+      renderAll();
     });
 
     $('btn-help').addEventListener('click', openHelpDialog);

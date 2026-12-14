@@ -554,6 +554,21 @@
     }
     g.appendChild(U.svg('path', pathAttrs));
 
+    // 数据流图「流程运行」：主线之上叠一条同宽的流动短划，只靠颜色和节奏区分
+    // 颜色交给 CSS（.edge-flow），亮暗主题各取一个更醒目的色值
+    if (opts && opts.flow) {
+      g.appendChild(U.svg('path', {
+        d: geom.d,
+        fill: 'none',
+        stroke: accent,
+        'stroke-width': width,
+        'stroke-linecap': 'round',
+        'stroke-dasharray': '10 12',
+        'pointer-events': 'none',
+        class: 'edge-flow'
+      }));
+    }
+
     if (edge.text && !(opts && opts.editId === edge.id)) {
       var text = String(edge.text);
       var tw = U.measure(text, 12.5) + 12;

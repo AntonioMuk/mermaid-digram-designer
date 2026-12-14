@@ -240,6 +240,8 @@ window.I18nData.de = {
   '已新建页「%s」': 'Seite "%s" erstellt',
   '已复制页「%s」': 'Seite "%s" dupliziert',
   '自动编号': 'Automatische Nummerierung',
+  '流程运行': 'Ablauf läuft',
+  '在连线上显示数据流动动画': 'Datenfluss-Animation auf Verbindungen anzeigen',
   '可选': 'Optional',
   '创建分组': 'Gruppe erstellen',
   '已创建分组': 'Gruppe erstellt',

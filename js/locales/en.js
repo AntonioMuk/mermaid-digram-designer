@@ -250,6 +250,8 @@ window.I18nData.en = {
   '已新建页「%s」': 'Created page "%s"',
   '已复制页「%s」': 'Duplicated page "%s"',
   '自动编号': 'Auto numbering',
+  '流程运行': 'Flow running',
+  '在连线上显示数据流动动画': 'Show data flow animation on connections',
   '可选': 'Optional',
   '创建分组': 'Create group',
   '已创建分组': 'Group created',

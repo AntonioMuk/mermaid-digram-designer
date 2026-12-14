@@ -1062,3 +1062,25 @@ html[data-theme="dark"] .tool-tip {
 [data-hit="note-resize"] rect { cursor: inherit; }
 
 .seq-group, .seq-note, [data-hit="rect-bg"] { cursor: move; }
+
+/* ---------- 数据流图：连线流程运行（数据流动）动画 ---------- */
+/* 只靠颜色区分：亮色用深青、暗色用亮青；线宽与主线一致，不额外加粗 */
+/* 短划周期 22px（10 实 + 12 空），动画走两个周期，节奏稳定不跳变 */
+.edge-flow {
+  stroke: #0891b2;
+  stroke-dashoffset: 0;
+  animation: edge-flow-dash 0.9s linear infinite;
+}
+
+html[data-theme="dark"] .edge-flow {
+  stroke: #a5f3fc;
+}
+
+@keyframes edge-flow-dash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -44; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow { animation: none; }
+}
