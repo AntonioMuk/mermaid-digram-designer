@@ -185,8 +185,21 @@
     id: 'dfd',
     name: '数据流图',
     generic: true,
+    containerKinds: { group: true },
+    containerPadding: { l: 40, r: 40, t: 50, b: 30 },
+    containerMin: { w: 280, h: 160 },
 
     nodeKinds: {
+      group: {
+        label: '分组',
+        defaultText: '分组',
+        shape: 'boundary',
+        w: 620,
+        h: 280,
+        fill: 'rgba(47,111,237,0.03)',
+        stroke: '#9db6d9',
+        textSize: 13
+      },
       entity: {
         label: '外部实体',
         defaultText: '外部实体',
@@ -258,6 +271,7 @@
 
     createMenu: function (st, world) {
       return [
+        { label: '新建分组', action: function () { App.addNode('group', world); } },
         { label: '新建外部实体', action: function () { App.addNode('entity', world); } },
         { label: '新建处理过程', action: function () { App.addNode('process', world); } },
         { label: '新建数据存储', action: function () { App.addNode('store', world); } },
@@ -270,9 +284,15 @@
     },
 
     nodeMenu: function (st, item) {
-      return [
-        { label: '删除图形', danger: true, action: function () { App.deleteObject('node', item.id); } }
-      ];
+      var items = [];
+      if (item.kind === 'group') {
+        items.push({ label: '新建外部实体', action: function () { App.addNode('entity', { x: item.x, y: item.y + 20 }, { containerId: item.id }); } });
+        items.push({ label: '新建处理过程', action: function () { App.addNode('process', { x: item.x, y: item.y + 20 }, { containerId: item.id }); } });
+        items.push({ label: '新建数据存储', action: function () { App.addNode('store', { x: item.x, y: item.y + 20 }, { containerId: item.id }); } });
+        items.push({ sep: true });
+      }
+      items.push({ label: '删除图形', danger: true, action: function () { App.deleteObject('node', item.id); } });
+      return items;
     },
 
     edgeMenu: function (st, item) {
@@ -311,20 +331,128 @@
         e.fromAnchor = null;
         e.toAnchor = null;
       });
-      layoutGraph(st.nodes, st.edges);
+
+      var nodes = st.nodes || [];
+      var groups = nodes.filter(function (n) { return n.kind === 'group'; });
+      if (!groups.length) {
+        layoutGraph(nodes, st.edges);
+        return;
+      }
+
+      var byId = new Map();
+      nodes.forEach(function (n) { byId.set(n.id, n); });
+      var membersByGid = {};
+      var loose = [];
+      nodes.forEach(function (n) {
+        if (n.kind === 'group') return;
+        var pid = n.containerId || '';
+        if (pid && byId.has(pid)) (membersByGid[pid] = membersByGid[pid] || []).push(n);
+        else loose.push(n);
+      });
+
+      // 分组内用网格排列（紧凑、确定），避免无组内连线时力导向把成员推得过散
+      function gridLayout(list) {
+        var n = list.length;
+        if (!n) return { w: 0, h: 0 };
+        var GX = 44, GY = 44;
+        var cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(n))));
+        var colW = [], rowH = [];
+        for (var c = 0; c < cols; c++) colW[c] = 0;
+        list.forEach(function (m, i) {
+          var c = i % cols, r = Math.floor(i / cols);
+          colW[c] = Math.max(colW[c], m.w);
+          rowH[r] = Math.max(rowH[r] || 0, m.h);
+        });
+        var rows = Math.ceil(n / cols);
+        var colX = [0];
+        for (var c2 = 1; c2 < cols; c2++) colX[c2] = colX[c2 - 1] + colW[c2 - 1] + GX;
+        var rowY = [0];
+        for (var r2 = 1; r2 < rows; r2++) rowY[r2] = rowY[r2 - 1] + rowH[r2 - 1] + GY;
+        list.forEach(function (m, i) {
+          var c = i % cols, r = Math.floor(i / cols);
+          m.x = colX[c] + colW[c] / 2;
+          m.y = rowY[r] + rowH[r] / 2;
+        });
+        return { w: colX[cols - 1] + colW[cols - 1], h: rowY[rows - 1] + rowH[rows - 1] };
+      }
+
+      var PAD = chart.containerPadding;
+      var MIN = chart.containerMin;
+      var GAP = 90;
+      var cursorX = 140;
+      var rowTop = 140;
+      groups.forEach(function (g) {
+        var members = membersByGid[g.id] || [];
+        var content = gridLayout(members);
+        if (!members.length) {
+          g.x = U.snap(cursorX + MIN.w / 2, 2);
+          g.y = U.snap(rowTop + MIN.h / 2, 2);
+          g.w = MIN.w;
+          g.h = MIN.h;
+          cursorX += MIN.w + GAP;
+          return;
+        }
+        // 把成员的本地网格坐标平移到当前分组位置（标题区在上方，成员下方留出 PAD.t）
+        var dx = cursorX + PAD.l;
+        var dy = rowTop + PAD.t;
+        members.forEach(function (m) { m.x = U.snap(m.x + dx, 2); m.y = U.snap(m.y + dy, 2); });
+        var gw = Math.max(MIN.w, Math.round(content.w + PAD.l + PAD.r));
+        var gh = Math.max(MIN.h, Math.round(content.h + PAD.t + PAD.b));
+        g.x = U.snap(cursorX + gw / 2, 2);
+        g.y = U.snap(rowTop + gh / 2, 2);
+        g.w = gw;
+        g.h = gh;
+        cursorX = Math.round(cursorX + gw + GAP);
+      });
+
+      // 无归属分组的节点放到分组下方
+      if (loose.length) {
+        layoutGraph(loose, st.edges);
+        var maxBottom = 0;
+        groups.forEach(function (g) { maxBottom = Math.max(maxBottom, g.y + g.h / 2); });
+        var lift = (maxBottom || rowTop) + 60;
+        loose.forEach(function (m) { m.y = U.snap(m.y + lift, 2); });
+      }
     },
 
     mermaid: function (st) {
+      var nodes = st.nodes || [];
       var ids = new Map();
       var lines = ['flowchart LR'];
-      st.nodes.forEach(function (n, i) {
-        var id = 'n' + (i + 1);
-        ids.set(n.id, id);
-        var text = U.mermaidText(n.text);
-        if (n.kind === 'process') lines.push('  ' + id + '(("' + text + '"))');
-        else if (n.kind === 'store') lines.push('  ' + id + '[("' + text + '")]');
-        else lines.push('  ' + id + '["' + text + '"]');
+      nodes.forEach(function (n, i) {
+        ids.set(n.id, 'n' + (i + 1));
       });
+
+      var children = {};
+      nodes.forEach(function (n) {
+        var pid = n.containerId || '';
+        (children[pid] = children[pid] || []).push(n);
+      });
+
+      function nodeLine(n) {
+        var id = ids.get(n.id);
+        var text = U.mermaidText(n.text);
+        if (n.kind === 'process') return '  ' + id + '(("' + text + '"))';
+        if (n.kind === 'store') return '  ' + id + '[("' + text + '")]';
+        return '  ' + id + '["' + text + '"]';
+      }
+      function emitGroup(g, indent) {
+        var pad = '  '.repeat(indent);
+        lines.push(pad + 'subgraph ' + ids.get(g.id) + '["' + U.mermaidText(g.text) + '"]');
+        (children[g.id] || []).forEach(function (child) {
+          if (child.kind === 'group') emitGroup(child, indent + 1);
+          else lines.push(nodeLine(child));
+        });
+        lines.push(pad + 'end');
+      }
+
+      (children[''] || []).forEach(function (n) {
+        if (n.kind === 'group') emitGroup(n, 1);
+      });
+      (children[''] || []).forEach(function (n) {
+        if (n.kind !== 'group') lines.push(nodeLine(n));
+      });
+
       st.edges.forEach(function (e) {
         var from = ids.get(e.from);
         var to = ids.get(e.to);

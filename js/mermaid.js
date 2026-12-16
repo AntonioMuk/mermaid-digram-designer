@@ -371,6 +371,13 @@
 
   /* ---------------- flowchart ---------------- */
 
+  // 兼容 Mermaid 的 A -- 文本 --> B / A -- 文本 --- B 写法，统一转成 |文本| 形式，避免连线文字丢失。
+  function normalizeLinkLabels(s) {
+    return s
+      .replace(/(^|[^-])--\s+([^|<>\n]+?)\s+-->/g, '$1-->|$2|')
+      .replace(/(^|[^-])--\s+([^|<>\n]+?)\s+---/g, '$1---|$2|');
+  }
+
   function splitStatements(text) {
     var out = [];
     var lines = text.split('\n');
@@ -379,7 +386,7 @@
       if (!clean) return;
       if (/^%%/.test(clean)) return;
       clean.split(';').forEach(function (piece) {
-        var s = piece.trim();
+        var s = normalizeLinkLabels(piece.trim());
         if (s) out.push(s);
       });
     });
@@ -591,8 +598,10 @@
       if (d.shape === 'store') hasStore = true;
       if (d.shape === 'circle') hasCircle = true;
     });
-    if (hasActor) return 'usecase';
+    // 数据存储 `[("…")]` 是数据流图的明确信号；体育场形 `([…])` 既可能表示流程节点，也可能被当作用例参与者。
+    // 当二者同时出现时优先按数据流图识别，避免把含数据存储的 DFD 误判成用例图。
     if (hasStore) return 'dfd';
+    if (hasActor) return 'usecase';
     if (hasCircle) return 'circle';
     return 'flow';
   }
@@ -605,21 +614,23 @@
 
     var layerOfDef = new Map();
     var isLayerId = new Set();
-    if (expected === 'framework' && parsed.subgraphs && parsed.subgraphs.length) {
-      var layerCfg = chart.nodeKinds.layer;
+    var containerKind = expected === 'framework' ? 'layer' : expected === 'dfd' ? 'group' : null;
+    if (containerKind && parsed.subgraphs && parsed.subgraphs.length) {
+      var layerCfg = chart.nodeKinds[containerKind];
+      var defaultTitle = containerKind === 'layer' ? '层' : '分组';
       parsed.subgraphs.forEach(function (sg, li) {
         var layerNode = {
           id: U.uid('n'),
-          kind: 'layer',
+          kind: containerKind,
           x: 700,
           y: 200 + li * 210,
           w: layerCfg.w,
           h: layerCfg.h,
-          text: sg.title || '层' + (li + 1)
+          text: sg.title || defaultTitle + (li + 1)
         };
         if (sg.dir) layerNode.dir = sg.dir;
         nodes.push(layerNode);
-        // subgraph 本身也可以作为连线端点（层与层之间的依赖）
+        // subgraph 本身也可以作为连线端点（分组/层之间的依赖）
         isLayerId.add(sg.id);
         idMap.set(sg.id, layerNode.id);
         (sg.ids || []).forEach(function (did) { layerOfDef.set(did, layerNode); });
@@ -632,7 +643,8 @@
       if (expected === 'hierarchy') {
         kind = 'hier';
       } else if (expected === 'dfd') {
-        kind = def.shape === 'store' ? 'store' : def.shape === 'circle' ? 'process' : 'entity';
+        // 体育场形 `([…])` 在数据流图中表示处理过程；数据存储、圆形分别映射到对应节点
+        kind = def.shape === 'store' ? 'store' : (def.shape === 'circle' || def.shape === 'actor') ? 'process' : 'entity';
       } else if (expected === 'framework') {
         kind = 'module';
       } else {
