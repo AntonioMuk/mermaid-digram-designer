@@ -358,19 +358,30 @@
     var hover = opts.hover;
     var editId = opts.editId;
 
+    function isSel(kind, id) {
+      if (sel && sel.kind === kind && sel.id === id) return true;
+      var multi = opts.multi;
+      if (multi) {
+        for (var i = 0; i < multi.length; i++) {
+          if (multi[i].kind === kind && multi[i].id === id) return true;
+        }
+      }
+      return false;
+    }
+
     var pal = U.palette();
 
     // 阶段背景框：默认在分组下方；aboveGroups 时改到分组上方绘制
     var rects = (st.rects || []).slice().sort(function (a, b) { return (a.z || 0) - (b.z || 0); });
     function drawRectVisual(r) {
-      var rsel = !!(sel && sel.kind === 'rect' && sel.id === r.id);
+      var rsel = isSel('rect', r.id);
       layers.groups.appendChild(U.svg('rect', {
         x: r.x1, y: r.y1, width: Math.max(10, r.x2 - r.x1), height: Math.max(10, r.y2 - r.y1),
         rx: 0,
         fill: rectFillColor(r),
         'fill-opacity': 1,
-        stroke: 'none',
-        'stroke-width': 0,
+        stroke: rsel ? pal.accent : 'none',
+        'stroke-width': rsel ? 2 : 0,
         'data-hit': 'rect-bg', 'data-id': r.id
       }));
       if (rsel) {
@@ -393,7 +404,7 @@
     // groups
     var orderedGroups = groups.slice().sort(function (a, b) { return groupOrder(st, a, b); });
     orderedGroups.forEach(function (g) {
-      var selected = !!(sel && sel.kind === 'group' && sel.id === g.id);
+      var selected = isSel('group', g.id);
       var gType = groupType(g);
       var colors = groupColors(pal, g);
       var grp = U.svg('g', { 'data-hit': 'group', 'data-id': g.id, 'class': 'seq-group' });
@@ -463,7 +474,7 @@
       // 分割线：alt 与 par 支持，分块名称显示在分割线下方居中，无边框与填充
       if (canDivide(g)) {
         dividerY(g).forEach(function (d) {
-          var dsel = !!(sel && sel.kind === 'divider' && sel.id === d.id);
+          var dsel = isSel('divider', d.id);
           var lineY = U.clamp(d.y, g.y1 + 20, g.y2 - 12);
           var dg = U.svg('g', { 'data-hit': 'divider', 'data-id': d.id, 'data-side': g.id, 'class': 'seq-divider' });
           dg.appendChild(U.svg('line', {
@@ -530,7 +541,7 @@
 
     // 阶段框命中层：置顶或当前选中的阶段框整块命中；其余只在边缘命中，避免抢走分组主体点击
     rects.forEach(function (r) {
-      var rsel = !!(sel && sel.kind === 'rect' && sel.id === r.id);
+      var rsel = isSel('rect', r.id);
       var w = Math.max(10, r.x2 - r.x1);
       var h = Math.max(10, r.y2 - r.y1);
       var band = 10;
@@ -615,9 +626,9 @@
       var from = participantById(st, m.from);
       var to = participantById(st, m.to);
       if (!from || !to) return;
-      var selected = !!(sel && sel.kind === 'message' && sel.id === m.id);
+      var selected = isSel('message', m.id);
       var color = selected ? pal.accent : pal.seqMsg;
-      var g = U.svg('g', { 'data-hit': 'message', 'data-id': m.id, 'class': 'seq-message' });
+      var g = U.svg('g', { 'data-hit': 'message', 'data-id': m.id, 'class': 'seq-message' + (m.from === m.to ? ' seq-selfmsg' : '') });
       var dash = m.dashed ? '6 5' : 'none';
       var labelX;
       var labelY;
@@ -740,7 +751,7 @@
     // notes
     (st.notes || []).forEach(function (n) {
       var box = noteBox(st, n);
-      var selected = !!(sel && sel.kind === 'note' && sel.id === n.id);
+      var selected = isSel('note', n.id);
       var ng = U.svg('g', { 'data-hit': 'note', 'data-id': n.id, class: 'seq-note' });
       ng.appendChild(U.svg('rect', {
         x: box.x, y: box.y, width: box.w, height: box.h, rx: 0,
@@ -780,7 +791,7 @@
 
     // participant headers
     participants.forEach(function (p) {
-      var selected = !!(sel && sel.kind === 'participant' && sel.id === p.id);
+      var selected = isSel('participant', p.id);
       var g = U.svg('g', {
         'data-hit': 'participant',
         'data-id': p.id,
@@ -1123,6 +1134,7 @@
       var movedMsg = false;
       var shiftMsg = !!(e && e.shiftKey);
       var msgBaseY = message.y;
+      var msgGrabOffsetY = world.y - message.y;
       var msgSpan = message.from === message.to ? Math.max(18, message.h || 30) : 0;
       var msgTail = shiftMsg ? captureTail(st, msgBaseY + msgSpan, { skipMessage: message.id }) : null;
       var msgOwner = ownerOfMessage(st, message.id);
@@ -1134,7 +1146,7 @@
             movedMsg = true;
             api.pushUndo();
           }
-          message.y = U.clamp(Math.round(U.snap(w.y, 4)), LIFELINE_TOP + 30, 6000);
+          message.y = U.clamp(Math.round(U.snap(w.y - msgGrabOffsetY, 4)), LIFELINE_TOP + 30, 6000);
           if (msgTail) applyTail(st, msgTail, message.y - msgBaseY);
           api.render();
           var fm = participantById(st, message.from);

@@ -301,6 +301,17 @@
     return t;
   }
 
+  function isSelected(sel, opts, kind, id) {
+    if (sel && sel.kind === kind && sel.id === id) return true;
+    var multi = opts && opts.multi;
+    if (multi) {
+      for (var i = 0; i < multi.length; i++) {
+        if (multi[i].kind === kind && multi[i].id === id) return true;
+      }
+    }
+    return false;
+  }
+
   function drawNode(chart, st, node, sel, layer, opts) {
     var cfg = chart.nodeKinds[node.kind] || {};
     var style = {
@@ -315,7 +326,7 @@
     }
 
     var isContainer = !!(chart.containerKinds && chart.containerKinds[node.kind] && st.nodes.some(function (c) { return c.containerId === node.id; }));
-    var selected = !!(sel && sel.kind === 'node' && sel.id === node.id);
+    var selected = isSelected(sel, opts, 'node', node.id);
     var hovered = !!(opts && opts.hover && opts.hover.kind === 'node' && opts.hover.id === node.id);
 
     var g = U.svg('g', {
@@ -336,56 +347,53 @@
       if (!style.strokeWidth) style.strokeWidth = 1.4;
     }
     var sw = style.strokeWidth || 1.6;
+    // 选中时高亮图形自身的轮廓（描边变强调色并加粗），不再在外面套一个框
+    var strokeColor = selected ? accentColor() : style.stroke;
+    var strokeW = selected ? Math.max(sw + 0.8, 2.4) : sw;
 
     if (shape === 'rect') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h, rx: 4,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': sw
+        fill: style.fill, stroke: strokeColor, 'stroke-width': strokeW
       }));
     } else if (shape === 'roundrect') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h, rx: 10,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': sw
+        fill: style.fill, stroke: strokeColor, 'stroke-width': strokeW
       }));
     } else if (shape === 'boundary') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h, rx: 12,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': 1.4,
+        fill: style.fill, stroke: strokeColor, 'stroke-width': selected ? strokeW : 1.4,
         'stroke-dasharray': '8 6'
       }));
     } else if (shape === 'layer') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h, rx: 14,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': 1.4
+        fill: style.fill, stroke: strokeColor, 'stroke-width': selected ? strokeW : 1.4
       }));
     } else if (shape === 'ellipse') {
       g.appendChild(U.svg('ellipse', {
         cx: node.x, cy: node.y, rx: w / 2, ry: h / 2,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': sw
+        fill: style.fill, stroke: strokeColor, 'stroke-width': strokeW
       }));
     } else if (shape === 'circle') {
       g.appendChild(U.svg('circle', {
         cx: node.x, cy: node.y, r: Math.min(w, h) / 2,
-        fill: style.fill, stroke: style.stroke, 'stroke-width': sw
+        fill: style.fill, stroke: strokeColor, 'stroke-width': strokeW
       }));
     } else if (shape === 'store') {
       g.appendChild(U.svg('rect', {
         x: x, y: y, width: w, height: h, rx: 2,
         fill: style.fill, stroke: 'none'
       }));
-      var lineAttrs = {
-        stroke: style.stroke,
-        'stroke-width': 1.6,
-        fill: 'none',
-        'stroke-linecap': 'square'
-      };
       g.appendChild(U.svg('path', {
         d: 'M' + (x + 0.8) + ',' + y + ' H' + (x + w) + ' M' + (x + 0.8) + ',' + (y + h) + ' H' + (x + w),
-        fill: 'none', stroke: style.stroke, 'stroke-width': 1.6
+        fill: 'none', stroke: strokeColor, 'stroke-width': selected ? strokeW : 1.6
       }));
       g.appendChild(U.svg('path', {
         d: 'M' + (x + 0.8) + ',' + y + ' V' + (y + h),
-        fill: 'none', stroke: style.stroke, 'stroke-width': 3.2
+        fill: 'none', stroke: strokeColor, 'stroke-width': selected ? strokeW + 1.6 : 3.2
       }));
     } else if (node.kind === 'module' && isContainer) {
       var clines = U.wrapText(node.text || '', Math.max(40, w - 32), style.textSize);
@@ -402,17 +410,18 @@
         'pointer-events': 'all'
       }));
       var top = y + 8;
-      var figStroke = style.stroke;
+      var figStroke = strokeColor;
+      var figW = selected ? strokeW : 1.7;
       g.appendChild(U.svg('circle', {
         cx: node.x, cy: top + 11, r: 9,
-        fill: style.fill, stroke: figStroke, 'stroke-width': 1.7
+        fill: style.fill, stroke: figStroke, 'stroke-width': figW
       }));
       g.appendChild(U.svg('path', {
         d: 'M' + node.x + ',' + (top + 20) + ' V' + (top + 46) +
           ' M' + (node.x - 16) + ',' + (top + 28) + ' H' + (node.x + 16) +
           ' M' + node.x + ',' + (top + 46) + ' L' + (node.x - 13) + ',' + (top + 66) +
           ' M' + node.x + ',' + (top + 46) + ' L' + (node.x + 13) + ',' + (top + 66),
-        fill: 'none', stroke: figStroke, 'stroke-width': 1.7,
+        fill: 'none', stroke: figStroke, 'stroke-width': figW,
         'stroke-linecap': 'round', 'stroke-linejoin': 'round'
       }));
     }
@@ -452,14 +461,6 @@
         fill: style.textFill,
         weight: cfg.textWeight || 400
       });
-    }
-
-    if (selected) {
-      g.appendChild(U.svg('rect', {
-        x: x - 3, y: y - 3, width: w + 6, height: h + 6, rx: shape === 'ellipse' || shape === 'circle' ? 999 : 12,
-        fill: 'none', stroke: accentColor(), 'stroke-width': 1.2,
-        'stroke-dasharray': '4 4', 'pointer-events': 'none', opacity: 0.55
-      }));
     }
 
     // 系统边界是容器，不作为连线端点，不提供四个方向的连线锚点
@@ -513,7 +514,7 @@
     var geom = edgeGeom(chart, st, edge, live);
     if (!geom) return;
 
-    var selected = !!(sel && sel.kind === 'edge' && sel.id === edge.id);
+    var selected = isSelected(sel, opts, 'edge', edge.id);
     var pal = U.palette();
     var accent = pal.accent || ACCENT;
     var color = selected ? accent : pal.edge;
@@ -625,22 +626,6 @@
     });
   }
 
-  function drawSelectionBox(node, layer, dashed) {
-    var b = bboxOf(node);
-    layer.appendChild(U.svg('rect', {
-      x: b.x - 5,
-      y: b.y - 5,
-      width: b.w + 10,
-      height: b.h + 10,
-      rx: 12,
-      fill: 'none',
-      stroke: accentColor(),
-      'stroke-width': 1.4,
-      'stroke-dasharray': dashed ? '5 4' : 'none',
-      'pointer-events': 'none'
-    }));
-  }
-
   function drawHover(node, layer) {
     var b = bboxOf(node);
     layer.appendChild(U.svg('rect', {
@@ -713,13 +698,9 @@
       }));
     });
 
-    var selNode = null;
-    var selEdge = null;
-    if (sel && sel.kind === 'node') selNode = nodeById(st, sel.id);
-    if (sel && sel.kind === 'edge') selEdge = sel.id;
-
-    if (selNode) drawSelectionBox(selNode, layers.overlay, true);
-    if (selEdge) drawEndpoints(chart, st, selEdge, layers.overlay);
+    if (sel && sel.kind === 'edge') {
+      drawEndpoints(chart, st, sel.id, layers.overlay);
+    }
 
     if (opts.hover && opts.hover.kind === 'node') {
       var hoverNode = nodeById(st, opts.hover.id);

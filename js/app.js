@@ -1211,9 +1211,9 @@
     Render.clear(refs.layers);
     var editId = editing && editing.opts ? editing.opts.id : null;
     if (type === 'sequence') {
-      S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId }, refs.layers);
+      S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId, multi: multiSel }, refs.layers);
     } else {
-      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag, flow: showFlow && type === 'dfd' });
+      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag, flow: showFlow && type === 'dfd', multi: multiSel });
     }
     if (preview) drawPreview();
     if (multiSel.length) drawMultiSelection();
@@ -2353,34 +2353,8 @@
   }
 
   function drawSelectionOutline(item) {
-    // 连线由 drawEdge 自身加柔光高亮，不再套一个外框
-    if (item.kind === 'edge') return;
-    var pal = U.palette();
-    var hit = item.kind === 'rect' ? 'rect-bg' : item.kind;
-    var el = refs.svg.querySelector('[data-hit="' + hit + '"][data-id="' + item.id + '"]');
-    if (!el) return;
-    var b;
-    try { b = el.getBBox(); } catch (err) { return; }
-    if (!b.width && !b.height) return;
-    var fillable = item.kind === 'node' || item.kind === 'group' || item.kind === 'participant' || item.kind === 'note' || item.kind === 'rect';
-    refs.layers.overlay.appendChild(U.svg('rect', {
-      x: b.x - 5, y: b.y - 5,
-      width: b.width + 10, height: b.height + 10,
-      rx: 5, fill: 'none', stroke: pal.accent,
-      'stroke-width': 7, opacity: 0.16,
-      'pointer-events': 'none'
-    }));
-    refs.layers.overlay.appendChild(U.svg('rect', {
-      x: b.x - 2, y: b.y - 2,
-      width: b.width + 4, height: b.height + 4,
-      rx: 4,
-      fill: fillable ? pal.accent : 'none',
-      'fill-opacity': 0.06,
-      stroke: pal.accent,
-      'stroke-width': 2.4,
-      'stroke-dasharray': 'none',
-      'pointer-events': 'none'
-    }));
+    // 各类图形选中时已用自身轮廓/线条高亮（节点描边、连线/分割线加粗、参与者/便签/分组描边等），
+    // 不再在外面套一个选中框。
   }
 
   function drawMultiSelection() {
@@ -2406,7 +2380,7 @@
   function syncAlignTools() {
     if (!refs.alignTools) return;
     var count = selectedNodeCount();
-    refs.alignTools.hidden = type !== 'framework';
+    refs.alignTools.hidden = type !== 'framework' && type !== 'dfd';
     Array.prototype.forEach.call(refs.alignTools.querySelectorAll('[data-align]'), function (btn) {
       var mode = btn.getAttribute('data-align');
       btn.disabled = (mode === 'hdist' || mode === 'vdist') ? count < 3 : count < 2;
@@ -2475,8 +2449,8 @@
     saveState();
   }
 
-  function handleFrameworkAlignShortcut(e) {
-    if (type !== 'framework' || !(e.ctrlKey || e.metaKey) || editing) return false;
+  function handleAlignShortcut(e) {
+    if ((type !== 'framework' && type !== 'dfd') || !(e.ctrlKey || e.metaKey) || editing) return false;
     var count = selectedNodeCount();
     if (count < 2) return false;
     var mode = null;
@@ -3808,7 +3782,7 @@
       redo();
       return;
     }
-    if (handleFrameworkAlignShortcut(e)) return;
+    if (handleAlignShortcut(e)) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (sel || multiSel.length) {
         e.preventDefault();

@@ -335,6 +335,9 @@ button { font-family: inherit; }
 body.is-connecting, body.is-connecting * { cursor: crosshair !important; }
 
 .seq-lifeline-handle { cursor: ns-resize; }
+.seq-message { cursor: ns-resize; }
+.seq-selfmsg { cursor: move; }
+[data-hit="selfmsg"] { cursor: ns-resize; }
 .seq-block-title { cursor: text; }
 
 body.is-panning, body.is-panning .canvas { cursor: grabbing !important; }
