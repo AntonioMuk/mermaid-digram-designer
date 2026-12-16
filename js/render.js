@@ -19,14 +19,14 @@
     if (!defs || defs.getAttribute('data-ready') === '1') return;
     defs.setAttribute('data-ready', '1');
 
-    var mk = function (id, fill, stroke, sw, path) {
+    var mk = function (id, fill, stroke, sw, path, size) {
       var marker = U.svg('marker', {
         id: id,
         viewBox: '0 0 10 10',
         refX: '9',
         refY: '5',
-        markerWidth: '11',
-        markerHeight: '11',
+        markerWidth: String(size || 14),
+        markerHeight: String(size || 14),
         markerUnits: 'userSpaceOnUse',
         orient: 'auto'
       });
@@ -41,9 +41,9 @@
       defs.appendChild(marker);
     };
 
-    mk('mk-arrow', LINE, null, 0, 'M0,2 L9,5 L0,8 Z');
-    mk('mk-open', 'none', LINE, 1.4, 'M1,2 L9,5 L1,8');
-    mk('mk-hollow', '#ffffff', LINE, 1.2, 'M0,2 L9,5 L0,8 Z');
+    mk('mk-arrow', LINE, null, 0, 'M0,2 L9,5 L0,8 Z', 16);
+    mk('mk-open', 'none', LINE, 1.4, 'M1,2 L9,5 L1,8', 14);
+    mk('mk-hollow', '#ffffff', LINE, 1.2, 'M0,2 L9,5 L0,8 Z', 14);
 
     var bigArrow = U.svg('marker', {
       id: 'mk-arrow-seq',
@@ -673,13 +673,31 @@
       drawNode(chart, st, containers[i], sel, layers.groups, opts);
     }
 
+    // 未选中的连线画在连线层；选中的连线稍后置顶（画到 overlay，盖在图形之上）
     for (i = 0; i < edges.length; i++) {
-      drawEdge(chart, st, edges[i], sel, layers.edges, opts);
+      if (!isSelected(sel, opts, 'edge', edges[i].id)) {
+        drawEdge(chart, st, edges[i], sel, layers.edges, opts);
+      }
     }
 
+    // 未选中的图形画在图形层；选中的图形稍后置顶
     for (i = 0; i < nodes.length; i++) {
-      if (!containerIds.has(nodes[i].id)) {
+      if (!containerIds.has(nodes[i].id) && !isSelected(sel, opts, 'node', nodes[i].id)) {
         drawNode(chart, st, nodes[i], sel, layers.nodes, opts);
+      }
+    }
+
+    // 选中的连线置顶：画在图形层之上，避免被重叠图形遮挡
+    for (i = 0; i < edges.length; i++) {
+      if (isSelected(sel, opts, 'edge', edges[i].id)) {
+        drawEdge(chart, st, edges[i], sel, layers.overlay, opts);
+      }
+    }
+
+    // 选中的图形置顶：画在所有图形之上（容器除外，容器保持在下层以免遮挡内部子元素）
+    for (i = 0; i < nodes.length; i++) {
+      if (!containerIds.has(nodes[i].id) && isSelected(sel, opts, 'node', nodes[i].id)) {
+        drawNode(chart, st, nodes[i], sel, layers.overlay, opts);
       }
     }
 

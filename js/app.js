@@ -1712,11 +1712,19 @@
   }
 
   // 普通元素创建时优先寻找不重叠的位置；容器直接使用提交的位置
-  function findFreeSpot(x, y, w, h, containerMode) {
+  // 在 (x, y) 附近找一个不与已有节点重叠的位置。
+  // bounds 给定时只在该矩形内搜索，找不到返回 null（调用方自行决定扩边界或放宽范围）。
+  function findFreeSpot(x, y, w, h, containerMode, bounds) {
     if (containerMode) return { x: x, y: y };
     var gap = 16;
     var nodes = state.nodes || [];
+    var within = function (nx, ny) {
+      if (!bounds) return true;
+      return nx - w / 2 >= bounds.x1 && nx + w / 2 <= bounds.x2 &&
+        ny - h / 2 >= bounds.y1 && ny + h / 2 <= bounds.y2;
+    };
     var isFree = function (nx, ny) {
+      if (!within(nx, ny)) return false;
       var box = { x: nx - w / 2 - gap, y: ny - h / 2 - gap, w: w + gap * 2, h: h + gap * 2 };
       for (var j = 0; j < nodes.length; j++) {
         var n = nodes[j];
@@ -1737,7 +1745,7 @@
         }
       }
     }
-    return { x: x, y: y };
+    return bounds ? null : { x: x, y: y };
   }
 
   function freeLaneX(list, target) {
@@ -1787,7 +1795,29 @@
       }
     }
     var spot = findFreeSpot(wantX, wantY, w, h, isContainerShape(cfg.shape));
-    if ((chart.modulesRequireContainer && kind === 'module') || (chart.usecaseRequiresBoundary && kind === 'usecase')) spot = { x: wantX, y: wantY };
+    if (chart.modulesRequireContainer && kind === 'module') spot = { x: wantX, y: wantY };
+    if (chart.usecaseRequiresBoundary && kind === 'usecase') {
+      // 用例必须落在边界内：先在目标边界的可用区域内找空位，避免新用例叠在旧用例上；
+      // 边界内确实放不下时退回普通避让，让边界随节点一起扩大
+      var ucBoundary = opts.containerId ? nodeByIdSafe(opts.containerId) : null;
+      if (!ucBoundary) {
+        ucBoundary = state.nodes.filter(function (n) { return n.kind === 'boundary'; }).find(function (b) {
+          return nodeContainsPoint(b, wantX, wantY, 0);
+        }) || null;
+      }
+      if (ucBoundary) {
+        var ucPad = containerPadding(ucBoundary);
+        spot = findFreeSpot(wantX, wantY, w, h, false, {
+          x1: ucBoundary.x - ucBoundary.w / 2 + ucPad.l,
+          y1: ucBoundary.y - ucBoundary.h / 2 + ucPad.t,
+          x2: ucBoundary.x + ucBoundary.w / 2 - ucPad.r,
+          y2: ucBoundary.y + ucBoundary.h / 2 - ucPad.b
+        });
+        if (!spot) spot = findFreeSpot(wantX, wantY, w, h, false);
+      } else {
+        spot = { x: wantX, y: wantY };
+      }
+    }
     var freeActor = type === 'usecase' && kind === 'actor';
     if (freeActor) {
       var boundary = state.nodes.filter(function (n) { return n.kind === 'boundary'; }).find(function (b) {
@@ -1815,7 +1845,11 @@
       if (type === 'usecase' && kind === 'usecase' && targetContainer.kind === 'boundary') targetContainer.sizing = 'manual';
     }
 
-    var keepParentSelection = type === 'framework' && (kind === 'module' || kind === 'layer') && opts.containerId && sel && sel.kind === 'node' && sel.id === opts.containerId && !multiSel.length;
+    // 用例图中在边界内新建用例/子边界时，保持原边界选中，不跳到新节点
+    var keepBoundarySelection = type === 'usecase' && (kind === 'usecase' || kind === 'boundary') &&
+      opts.containerId && sel && sel.kind === 'node' && sel.id === opts.containerId && !multiSel.length;
+    var keepParentSelection = keepBoundarySelection ||
+      (type === 'framework' && (kind === 'module' || kind === 'layer') && opts.containerId && sel && sel.kind === 'node' && sel.id === opts.containerId && !multiSel.length);
     pushUndo();
     var node = {
       id: U.uid('n'),
@@ -1913,6 +1947,12 @@
     return set;
   }
 
+  // 删除容器时是否连同子树一起删除：框架图的层、用例图的系统边界
+  function nodeDeletesSubtree(node) {
+    if (!node) return false;
+    return (type === 'framework' && node.kind === 'layer') || (type === 'usecase' && node.kind === 'boundary');
+  }
+
   function deleteObject(kind, id) {
     if (!state) return;
     if (!selectionExists({ kind: kind, id: id })) return;
@@ -1921,7 +1961,7 @@
       S.remove(state, kind, id);
     } else if (kind === 'node') {
       var node = nodeByIdSafe(id);
-      if (type === 'framework' && node && node.kind === 'layer') {
+      if (nodeDeletesSubtree(node)) {
         var treeIds = collectNodeTree(node.id);
         state.nodes = state.nodes.filter(function (n) { return !treeIds.has(n.id); });
         state.edges = state.edges.filter(function (e) { return !treeIds.has(e.from) && !treeIds.has(e.to); });
@@ -1966,7 +2006,7 @@
         if (item.kind !== 'node') return;
         var node = nodeByIdSafe(item.id);
         if (!node) return;
-        if (type === 'framework' && node.kind === 'layer') {
+        if (nodeDeletesSubtree(node)) {
           var treeIds = collectNodeTree(node.id);
           state.nodes = state.nodes.filter(function (n) { return !treeIds.has(n.id); });
           state.edges = state.edges.filter(function (e) { return !treeIds.has(e.from) && !treeIds.has(e.to); });
