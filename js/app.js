@@ -65,6 +65,7 @@
   var histories = {};        // 以页 id 为键，每页独立撤销/重做
   var editing = null;
   var drag = null;
+  var activeDragCleanup = null;
   var preview = null;
   var liveEdgeDrag = null;   // 拖动连线端点时让这一端直接停在光标处的临时状态
   var hover = null;
@@ -303,7 +304,7 @@
     preview = null;
     hover = null;
     lastTap = null;
-    drag = null;
+    clearActiveDrag();
     cancelEditorSilently();
     hideMenu();
     setProjectUI();
@@ -603,7 +604,7 @@
     sel = null;
     preview = null;
     hover = null;
-    drag = null;
+    clearActiveDrag();
     cancelEditorSilently();
     hideMenu();
     setType(project.active.type, { pageId: project.active.pageId, fresh: false });
@@ -765,7 +766,7 @@
       sel = null;
       preview = null;
       hover = null;
-      drag = null;
+      clearActiveDrag();
         Project.clearDraft();
       Project.clearHandle();
       setProjectUI();
@@ -2172,7 +2173,15 @@
 
   /* ---------------- drags ---------------- */
 
+  function clearActiveDrag() {
+    drag = null;
+    if (activeDragCleanup) { activeDragCleanup(); activeDragCleanup = null; }
+  }
+
   function startDrag(handlers) {
+    // 同一时刻只允许存在一组拖动监听器：新拖动开始前先清理上一个，
+    // 避免 beginPan 中途切换 beginMarquee 等场景残留旧监听器，导致框选框卡住不消失。
+    if (activeDragCleanup) activeDragCleanup();
     drag = handlers;
     var move = function (ev) {
       if (!drag) return;
@@ -2182,15 +2191,30 @@
       if (!drag) return;
       var current = drag;
       drag = null;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      cleanup();
       document.body.classList.remove('is-panning');
       current.onUp && current.onUp(toWorld(ev), ev);
     };
+    var onBlur = function () {
+      if (!drag) return;
+      drag = null;
+      cleanup();
+      document.body.classList.remove('is-panning');
+      preview = null;
+      renderAll();
+    };
+    function cleanup() {
+      activeDragCleanup = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('blur', onBlur);
+    }
+    activeDragCleanup = cleanup;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+    window.addEventListener('blur', onBlur);
   }
 
   function beginPan(e) {
@@ -2469,7 +2493,7 @@
     return true;
   }
 
-  function beginNodeDrag(e, node) {
+  function beginNodeDrag(e, node, onTap) {
     var chart = Charts[type];
     var hasContainers = !!chart.containerKinds;
     var ids = new Set([node.id]);
@@ -2636,6 +2660,8 @@
           }
           if (keepSize) { node.w = keepSize.w; node.h = keepSize.h; }
           saveState();
+        } else if (onTap) {
+          onTap();
         }
       }
     });
@@ -3614,6 +3640,16 @@
       }
       var ctrlItem = selectionFromHit(hit);
       if (ctrlItem) {
+        var isSelectedNode = chart.generic && ctrlItem.kind === 'node' &&
+          (multiSel.some(function (i) { return i.kind === 'node' && i.id === ctrlItem.id; }) ||
+           (sel && sel.kind === 'node' && sel.id === ctrlItem.id));
+        if (isSelectedNode) {
+          var selNode = Render.nodeById(state, ctrlItem.id);
+          if (selNode) {
+            beginNodeDrag(e, selNode, function () { toggleMultiSelection(ctrlItem); });
+            return;
+          }
+        }
         toggleMultiSelection(ctrlItem);
         return;
       }
