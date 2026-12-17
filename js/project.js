@@ -1,6 +1,6 @@
 /*
  * 工程模型与文件读写
- *  - 一个工程（.mdd，JSON）包含五类图表，每类图表有多个画布页
+ *  - 一个工程（.mdd，JSON）包含九类图表，每类图表有多个画布页
  *  - 优先使用 File System Access API 直接写盘；不支持时降级为下载 / 选择文件
  *  - 浏览器 localStorage 中另存一份会话草稿，刷新或误关页面后可恢复
  */
@@ -12,7 +12,7 @@
   var Codec = global.MermaidCodec;
   var I18n = global.I18n;
 
-  var TYPES = ['hierarchy', 'usecase', 'framework', 'dfd', 'sequence'];
+  var TYPES = ['hierarchy', 'usecase', 'framework', 'dfd', 'sequence', 'flowchart', 'state', 'er', 'class'];
   var SESSION_KEY = 'mermaid-designer-v3:session';
   var FILE_VERSION = 1;
   var AUTOSAVE_MS = 5 * 60 * 1000;

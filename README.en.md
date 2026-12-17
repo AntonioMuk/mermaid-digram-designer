@@ -6,12 +6,12 @@
 
 **Draw and edit diagrams, then export standard Mermaid code.**
 
-Create architecture, flow and sequence diagrams in the browser and turn them into renderable Mermaid text.
+Create architecture, flow, state, ER, class and sequence diagrams in the browser and turn them into renderable Mermaid text.
 
 ![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Frontend only](https://img.shields.io/badge/stack-HTML%20%2B%20CSS%20%2B%20Vanilla%20JS-2f6fed)
 ![No build](https://img.shields.io/badge/build-none-informational)
-![Diagram types](https://img.shields.io/badge/diagrams-5%20types-55a37b)
+![Diagram types](https://img.shields.io/badge/diagrams-9%20types-55a37b)
 ![Languages](https://img.shields.io/badge/i18n-7%20languages-c9a24a)
 
 <sub><a href="README.md">中文</a> · <b>English</b></sub>
@@ -34,16 +34,16 @@ It addresses a few concrete problems:
 
 | Capability | Details |
 | --- | --- |
-| Five diagram types | Hierarchy, use case, sequence, data flow, framework |
-| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, right-click to create groups (sequence diagrams), multi-select and drag as a group, undo/redo |
-| Two-way Mermaid | Export the current page as Mermaid, or import Mermaid to replace the current page |
+| Nine diagram types | Hierarchy, use case, framework, data flow, sequence, flowchart, state, entity relationship, class |
+| Visual editing | Create shapes by click or context menu, drag ports to connect, double-click to edit text, right-click to create groups (sequence) or subgraphs/composite states/namespaces, double-click cells to edit ER fields and class attributes/methods, multi-select and drag as a group, undo/redo |
+| Two-way Mermaid | Export the current page as Mermaid, or import Mermaid to replace the current page; when the diagram type does not match, switch to the matching type and import in one click |
 | Multi-page project | Multiple canvas pages per diagram type; rename tabs by double-click, use the context menu, or drag to reorder |
 | Project file | `.mdd` (JSON) stores the project name, every page and canvas view state |
 | Saving | Browsers with the File System Access API can write directly to a chosen folder; the first save creates a project folder and `project-name.mdd` inside it; if subfolders cannot be created, the `.mdd` is saved directly in the chosen folder |
 | Autosave | Every 5 minutes when a project file is linked and write permission is available; failures are reported without blocking editing |
 | Local draft | Every edit is mirrored to a browser draft, so a refresh or accidental close can be recovered |
 | Export | The whole project as per-type Markdown files; the current page as `.png`, `.svg`, `.html`, `.md`, or Mermaid code on the clipboard |
-| Auto layout | One-click layout for hierarchy, use case, sequence and data flow diagrams; the framework canvas is free-form |
+| Auto layout | One-click layout for hierarchy, use case, sequence, data flow, flowchart, state, ER and class diagrams; the framework canvas is free-form |
 | Alignment and distribution | In framework diagrams, multi-selected nodes can be dragged together and aligned left/right/top/bottom, centered horizontally/vertically, or distributed with equal horizontal/vertical spacing |
 | Appearance and language | Light/dark theme; seven UI languages: Chinese, English, Español, Deutsch, 日本語, Ελληνικά, Русский |
 | Shortcuts | `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Delete`, wheel to zoom; framework diagrams also support alignment/distribution shortcuts |
@@ -73,11 +73,11 @@ You can also double-click `index.html`. Editing, drawing and export do not requi
 ## Five-minute tour
 
 1. **Create a project** — open the top-left menu → New project → Blank project or From template, then enter a name.
-2. **Choose a diagram type** — the switcher at the top moves between the five types; each type has its own pages.
+2. **Choose a diagram type** — the switcher at the top moves between the nine types; each type has its own pages.
 3. **Create shapes** — click an element in the toolbar, or right-click the empty canvas and choose an element. Hierarchy diagrams can also add child nodes.
 4. **Connect shapes** — drag from a shape's edge handle to another shape. In a sequence diagram, dragging back to the same lifeline creates a self-call.
-5. **Edit text** — double-click a shape or connector, type, and press Enter.
-6. **Tidy up** — `Delete` removes the selection. Auto layout is available for hierarchy, use case, sequence and data flow diagrams; framework diagrams stay free-form. `Ctrl+Z` undoes changes.
+5. **Edit text** — double-click a shape or connector, type, and press Enter. ER entity fields and class attributes/methods are edited by double-clicking the corresponding cell.
+6. **Tidy up** — `Delete` removes the selection. Auto layout is available for every type except framework diagrams. `Ctrl+Z` undoes changes.
 7. **Manage pages** — use `+` at the bottom to add a page; double-click a tab to rename it, use its context menu to delete or move it, or drag tabs to reorder.
 8. **Save** — press `Ctrl+S`. The first save asks for a folder and creates a project folder containing `project-name.mdd`; later saves write back to that file.
 9. **Export** — top-left menu → Export project to .md, choose a target folder, and Markdown files are generated per diagram type.
@@ -157,6 +157,8 @@ order-service/
     └── Platform architecture.md
 ```
 
+Pages of the other types (flowchart, state, ER and class diagrams) are exported under their own type folders, e.g. `Flowchart/Order flow.md`, `State/Order states.md`, `Entity relationship/Order model.md`, `Class/Domain model.md`.
+
 Export folders and default page names follow the current UI language; manually renamed pages keep their names. The `.mdd` project file is created by Save project and is not part of the `.md` export.
 
 Each project-export `.md` contains an H1 line with `project / diagram type / page name`, followed by the page's mermaid code block. Exporting a single page as .md writes only the code block, without a heading.
@@ -165,8 +167,9 @@ Each project-export `.md` contains an H1 line with `project / diagram type / pag
 
 Menu → Import Mermaid into page… Paste the code, or click Fill from clipboard. Confirming **replaces the current page**.
 
-- Fenced Markdown blocks (```` ```mermaid ````) are accepted.
-- The import validates the diagram type: the code must match the current page type, otherwise the dialog reports a mismatch.
+- Fenced Markdown blocks (```` ```mermaid ````) are accepted; `%%{init}%%`, frontmatter and `%%` comments are ignored.
+- The import validates the diagram type: if the code does not match the current page, the dialog reports the detected type and offers a one-click **Switch to the matching type and import** action (if the current page of the target type is not empty, a new page is created before importing).
+- Flowchart, state, ER and class diagram imports keep all elements and structure (subgraphs/composite states/namespaces, notes, start/end/choice/fork/join nodes, fields and attributes/methods, relationship cardinalities and multiplicities) as well as `classDef` / `class` / `:::` / `style` / `linkStyle` / `click` / `link` style and link declarations.
 - Automatic clipboard reading requires browser permission. If it is unavailable, press `Ctrl+V` in the input field; import still works.
 
 Example: import this into a hierarchy page.
@@ -188,9 +191,15 @@ flowchart TD
 | --- | --- | --- | --- |
 | Hierarchy | Node | Hierarchy link | `flowchart TD` |
 | Use case | Actor, use case, system boundary | Association, include, extend, generalization | `flowchart LR`; boundaries are canvas-only |
-| Sequence | Lifeline, message, group, divider, note, stage frame | Sync/async message, self-call | `sequenceDiagram` (`loop` / `alt` / `par` / `opt`) |
-| Data flow | External entity, process, data store | Data flow | `flowchart LR` |
 | Framework | Layer, child layer, module | Call, data flow | `flowchart TB` with nested `subgraph` (layer/child-layer hierarchy) |
+| Data flow | External entity, process, data store | Data flow | `flowchart LR` |
+| Sequence | Lifeline, message, group, divider, note, stage frame | Sync/async message, self-call | `sequenceDiagram` (`loop` / `alt` / `par` / `opt`) |
+| Flowchart | Subgraph, process, decision, start/end, input/output, database, document, subroutine, circle, hexagon, manual operation | Flow, line, dotted, thick, invisible; straight/elbow/curve routing, labels, arrow and dash styles | `flowchart TD/LR/RL/BT` with `subgraph` |
+| State | Composite state, start, end, state, choice, fork, join, note | Transition; `--` concurrency, left/right/multi-line notes, direction | `stateDiagram-v2` |
+| Entity relationship | Group, entity (editable field name, type, PK/FK/UK, comment) | Relationship with cardinality at both ends (exactly one, zero or one, one or more, zero or more), label, dashed | `erDiagram` |
+| Class | Namespace, class (attributes, methods, `<<interface>>` / `<<abstract>>` annotation, generics), note | Inheritance, realization, composition, aggregation, association, bidirectional association, link, dependency, dashed link, bidirectional inheritance; start/end multiplicity | `classDiagram` |
+
+Both import and export preserve `classDef` / `class` / `:::` / `style` / `linkStyle` / `click` / `link` style and link declarations (internal canvas layout properties such as `layout` are excluded).
 
 ## Keyboard shortcuts
 
@@ -252,8 +261,10 @@ Autosave only runs when a project file is already linked and write permission is
 
 ## Known limitations
 
-- Only the five diagram types above are supported. `classDiagram`, `stateDiagram`, `erDiagram`, `gantt`, `mindmap` and similar types are rejected with an explanatory message.
+- Only the nine diagram types above are supported. `gantt`, `mindmap`, `gitGraph`, `pie`, `journey` and similar types are rejected with an explanatory message.
 - Sequence groups support `loop`, `alt`, `par` and `opt`; other nesting types such as `critical` and `break` are not supported.
+- Flowchart import supports common `flowchart` node shapes, chained links, `&` grouping, links with IDs, nested subgraphs and the `@{ shape: ... }` syntax; unusual labels with special characters are normalized to quoted equivalents.
+- State concurrency regions (`--`) are shown as side-by-side partitions; ER fields and class attributes/methods are edited in cells by double-clicking or pressing `Enter`; nested containers cannot be collapsed.
 - Direct folder writes require a Chromium-based browser; other browsers fall back to downloads.
 - Framework diagrams are free-form and do not provide auto layout; auto layout in the other diagram types preserves structure, not aesthetics.
 - Clipboard reading depends on the browser and on whether the page is served from `file://` or `http(s)`.

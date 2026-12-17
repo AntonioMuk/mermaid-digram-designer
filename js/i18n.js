@@ -151,7 +151,15 @@
       g.text = tr(g.text);
       (g.dividers || []).forEach(function (d) { d.text = tr(d.text); });
     });
-    (state.nodes || []).forEach(function (n) { n.text = tr(n.text); });
+    (state.nodes || []).forEach(function (n) {
+      n.text = tr(n.text);
+      if (n.annotation) n.annotation = tr(n.annotation);
+      if (Array.isArray(n.attributes)) n.attributes = n.attributes.map(function (a) { return tr(a); });
+      if (Array.isArray(n.methods)) n.methods = n.methods.map(function (m) { return tr(m); });
+      if (Array.isArray(n.fields)) n.fields.forEach(function (f) {
+        if (f.comment) f.comment = tr(f.comment);
+      });
+    });
     (state.edges || []).forEach(function (e) { e.text = tr(e.text); });
     (state.notes || []).forEach(function (n) { n.text = tr(n.text); });
     return state;

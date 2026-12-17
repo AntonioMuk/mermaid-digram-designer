@@ -69,6 +69,7 @@
   var preview = null;
   var liveEdgeDrag = null;   // 拖动连线端点时让这一端直接停在光标处的临时状态
   var hover = null;
+  var activeRow = null;      // 当前高亮的 ER 字段行 / 类图属性方法行：{ nodeId, rowKey }
   var lastTap = null;
   var spaceDown = false;
   var saveTimer = null;
@@ -251,7 +252,7 @@
   /* ---------------- type switch ---------------- */
 
   function buildTypeSwitch() {
-    var order = ['hierarchy', 'usecase', 'framework', 'dfd', 'sequence'];
+    var order = ['hierarchy', 'usecase', 'framework', 'dfd', 'sequence', 'flowchart', 'state', 'er', 'class'];
     refs.typeSwitch.innerHTML = '';
     order.forEach(function (key) {
       var btn = document.createElement('button');
@@ -288,7 +289,10 @@
     });
 
     activatePage(page);
-    if (opts.fresh) {
+    var v = page.state.view;
+    // 新建页、以及尚未适应过的页面（初始 view 仍为 k=1,x=0,y=0）都自动适应画布居中；
+    // 模板工程里各类图表的初始页此前只在首次打开时适应，切换到其它类型时不会居中，这里统一补上。
+    if (opts.fresh || !v || (v.k === 1 && v.x === 0 && v.y === 0)) {
       requestAnimationFrame(function () { fitView(true); });
     }
   }
@@ -1137,7 +1141,7 @@
     }
     Object.keys(chart.nodeKinds).forEach(function (kind) {
       var cfg = chart.nodeKinds[kind];
-      refs.createTools.appendChild(createButton(kind, I18n.t(cfg.label)));
+      refs.createTools.appendChild(createButton(kind, I18n.t(cfg.label), null, chart.id));
     });
   }
 
@@ -1147,20 +1151,45 @@
     usecase: '<ellipse cx="10" cy="10" rx="7" ry="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     boundary: '<rect x="2.6" y="4.2" width="14.8" height="11.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2.4"/>',
     entity: '<rect x="3" y="5" width="14" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
-    process: '<circle cx="10" cy="10" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 10h6.8M10 6.6v6.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>',
+    process: '<circle cx="10" cy="10" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.8 10h6.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>',
+    'flowchart:process': '<rect x="3" y="5.2" width="14" height="9.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 8.4h8M6 11.8h5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>',
     store: '<ellipse cx="10" cy="5" rx="6.2" ry="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.8 5v10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2V5M3.8 10c0 1.1 2.8 2 6.2 2s6.2-.9 6.2-2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     layer: '<rect x="2.8" y="3.4" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="8.2" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.8" y="13" width="14.4" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
     module: '<rect x="3.4" y="5.2" width="13.2" height="9.6" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 9h6M7 11.4h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".6"/>',
     participant: '<rect x="6.6" y="2.8" width="6.8" height="3.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.4v10.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.6 2.2"/>',
-    'seq-alt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
-    'seq-loop': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
-    'seq-par': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
-    'seq-opt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>',
+    'seq-alt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/><path d="M5.6 10h8.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="2.2 1.8"/>',
+    'seq-loop': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/><path d="M12.9 12a3.3 3.3 0 1 1 .3-3.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M11.3 7.6 13.2 8.2 12.7 6.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    'seq-par': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/><path d="M10 6.2v7.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-dasharray="2.2 1.8"/>',
+    'seq-opt': '<rect x="2.8" y="4.2" width="14.4" height="11.6" rx="2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/><polygon points="10,7.2 12.8,10 10,12.8 7.2,10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
     'seq-note': '<path d="M4 3.5h9l3 3v10H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13 3.5v3h3M6.5 9h5M6.5 12h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
-    'seq-rect': '<rect x="2.5" y="4" width="15" height="12" rx="0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/>'
+    'seq-rect': '<rect x="2.5" y="4" width="15" height="12" rx="0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2"/>',
+    subgraph: '<rect x="2.4" y="4" width="15.2" height="12.4" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.4 7.6h15.2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="5.4" y="9.8" width="4" height="3.4" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M11 11.5h3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+    'dfd:group': '<rect x="2.4" y="4.2" width="15.2" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3.2 2.2"/><rect x="4.8" y="7.2" width="3.8" height="3" rx="0.7" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="11.4" y="9.8" width="3.8" height="3" rx="0.7" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8.6 8.7h1.6l1.2 1.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+    'er:group': '<rect x="2.4" y="4" width="15.2" height="12.4" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="5.4" y="6.8" width="9.2" height="7.4" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.4 9.2h9.2M7.4 11.2h5M7.4 12.8h3.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+    'er:entity': '<rect x="3.2" y="4" width="13.6" height="12" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.2 7.6h13.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.8 10.2h2.4M10.6 10.2h3.6M5.8 12.8h4.6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity="0.75"/>',
+    decision: '<polygon points="10,3.2 17,10 10,16.8 3,10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    terminal: '<rect x="2.6" y="6" width="14.8" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    io: '<polygon points="5.2,5.4 17.2,5.4 14.8,14.6 2.8,14.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    database: '<ellipse cx="10" cy="5" rx="5.8" ry="1.9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 5v9.6c0 1.05 2.6 1.9 5.8 1.9s5.8-.85 5.8-1.9V5M4.2 9.8c0 1.05 2.6 1.9 5.8 1.9s5.8-.85 5.8-1.9" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    document: '<path d="M4 3.6h12v11.4c-2.6-1.5-4.6 1.4-7 0-1.9-1.1-3.3.3-5 0V3.6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    subroutine: '<rect x="2.8" y="5" width="14.4" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.8 5v10M14.2 5v10" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+    circle: '<circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    hexagon: '<polygon points="5.4,4.6 14.6,4.6 17.2,10 14.6,15.4 5.4,15.4 2.8,10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    manual: '<polygon points="6,5.4 14,5.4 17.2,14.6 2.8,14.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    composite: '<rect x="2.4" y="4.2" width="15.2" height="11.6" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="5.4" y="7.4" width="5.2" height="5.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="13.6" cy="10" r="1.5" fill="currentColor"/>',
+    start: '<circle cx="10" cy="10" r="4.4" fill="currentColor"/>',
+    end: '<circle cx="10" cy="10" r="5.4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.8" fill="currentColor"/>',
+    state: '<rect x="2.8" y="5.2" width="14.4" height="9.6" rx="3.4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+    choice: '<polygon points="10,4 16,10 10,16 4,10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+    fork: '<path d="M10 3.4v4.2M7 8.2v8M13 8.2v8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M3.4 8.2h13.2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>',
+    join: '<path d="M7 3.4v8.4M13 3.4v8.4M10 11.8v4.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M3.4 11.8h13.2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>',
+    note: '<path d="M4 3.6h9l3 3v9.8H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13 3.6v3h3M6.6 9h5.8M6.6 12h4.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+    group: '<rect x="2.4" y="4" width="15.2" height="12.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3.2 2.4"/><path d="M5.4 7h5.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+    namespace: '<path d="M2.6 6.2V4.7a1 1 0 0 1 1-1h4.1l1.5 1.7h6.2a1 1 0 0 1 1 1v9.4a1 1 0 0 1-1 1H3.6a1 1 0 0 1-1-1V6.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><rect x="6.2" y="8.6" width="7.6" height="5.6" rx="0.9" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6.2 10.8h7.6M8.4 12.6h3.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+    'class': '<rect x="3.2" y="4" width="13.6" height="12" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.2 8h13.6M3.2 12.4h13.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.4 6.2h4.2M5.4 10.2h5.4M5.4 14.2h4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".65"/>'
   };
 
-  function createButton(kind, label, color) {
+  function createButton(kind, label, color, chartId) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'create-btn';
@@ -1168,7 +1197,7 @@
     var icon = document.createElement('span');
     icon.className = 'create-icon';
     icon.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">' +
-      (CREATE_ICONS[kind] || '<path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>') +
+      ((chartId && CREATE_ICONS[chartId + ':' + kind]) || CREATE_ICONS[kind] || '<path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>') +
       '</svg>';
     if (color) icon.style.color = color;
     if (window.U && U.menuIconWithPlus) icon.innerHTML = U.menuIconWithPlus(icon.innerHTML);
@@ -1211,10 +1240,11 @@
     multiSel = multiSel.filter(function (item) { return selectionExists(item); });
     Render.clear(refs.layers);
     var editId = editing && editing.opts ? editing.opts.id : null;
+    var editCell = editing && editing.opts ? editing.opts.editCell : null;
     if (type === 'sequence') {
       S.render(state, sel, { showActivation: showActivation, hover: hover, editId: editId, multi: multiSel }, refs.layers);
     } else {
-      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, live: liveEdgeDrag, flow: showFlow && type === 'dfd', multi: multiSel });
+      Render.generic(Charts[type], state, sel, refs.layers, { hover: hover, editId: editId, editCell: editCell, live: liveEdgeDrag, flow: showFlow && type === 'dfd', multi: multiSel, activeRow: activeRow });
     }
     if (preview) drawPreview();
     if (multiSel.length) drawMultiSelection();
@@ -1350,6 +1380,14 @@
     sel = next || null;
     multiSel = [];
     renderAll();
+  }
+
+  // 设置当前“活动行”（ER 字段行 / 类图属性方法行），变化时重绘以显示高亮
+  function setActiveRow(next) {
+    var changed = (!!activeRow) !== (!!next) ||
+      (activeRow && next && (activeRow.nodeId !== next.nodeId || activeRow.rowKey !== next.rowKey || activeRow.cellId !== next.cellId));
+    activeRow = next;
+    if (changed) renderAll();
   }
 
   /* ---------------- coordinates ---------------- */
@@ -1748,6 +1786,91 @@
     return bounds ? null : { x: x, y: y };
   }
 
+  // —— 实体/类尺寸变化后的碰撞分离 ——
+  // 节点变宽/变高可能盖住相邻图形，这里把与它重叠的普通节点沿重叠量更小的轴向推开。
+  // 正在编辑的节点（锚点）尽量保持原位，其余节点让开；按容器分组，避免把子节点推出容器。
+  function resolveNodeOverlaps(anchorId) {
+    if (!state || !Array.isArray(state.nodes)) return;
+    var gap = 12;
+    var anchor = null;
+    var nodes = state.nodes.filter(function (n) {
+      if (isContainerKind(n.kind)) return false;
+      if (n.id === anchorId) anchor = n;
+      return true;
+    });
+    if (nodes.length < 2) return;
+
+    function pushApart(a, b, ox, oy) {
+      if (ox < oy) {
+        var dir = b.x >= a.x ? 1 : -1;
+        var half = ox / 2;
+        a.x -= dir * half;
+        b.x += dir * half;
+      } else {
+        var dirY = b.y >= a.y ? 1 : -1;
+        var halfY = oy / 2;
+        a.y -= dirY * halfY;
+        b.y += dirY * halfY;
+      }
+    }
+    function pushAway(movable, fixed, ox, oy) {
+      if (ox < oy) {
+        var dir = movable.x >= fixed.x ? 1 : -1;
+        movable.x += dir * ox;
+      } else {
+        var dirY = movable.y >= fixed.y ? 1 : -1;
+        movable.y += dirY * oy;
+      }
+    }
+
+    // 同容器（或同为游离节点）的普通节点之间才做分离，容器本身交给 fitNodeContainer 管理
+    var groups = {};
+    nodes.forEach(function (n) {
+      var key = n.containerId || '';
+      (groups[key] = groups[key] || []).push(n);
+    });
+    Object.keys(groups).forEach(function (key) {
+      var list = groups[key];
+      for (var iter = 0; iter < 80; iter++) {
+        var changed = false;
+        for (var i = 0; i < list.length; i++) {
+          for (var j = i + 1; j < list.length; j++) {
+            var a = list[i], b = list[j];
+            var ox = (a.w + b.w) / 2 + gap - Math.abs(a.x - b.x);
+            var oy = (a.h + b.h) / 2 + gap - Math.abs(a.y - b.y);
+            if (ox <= 0 || oy <= 0) continue;
+            var aAnch = a === anchor, bAnch = b === anchor;
+            if (aAnch && !bAnch) pushAway(b, a, ox, oy);
+            else if (bAnch && !aAnch) pushAway(a, b, ox, oy);
+            else pushApart(a, b, ox, oy);
+            changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+    });
+
+    // 分离后重新贴合容器（若节点仍在容器内，容器尺寸可能变化）
+    var fitted = {};
+    nodes.forEach(function (n) {
+      if (n.containerId && !fitted[n.containerId]) {
+        fitted[n.containerId] = true;
+        fitNodeContainer(nodeByIdSafe(n.containerId));
+      }
+    });
+  }
+
+  // 实体/类尺寸变化后的统一处理：先让容器贴合，再做碰撞分离推开重叠节点
+  function afterEntityResize(nodeId) {
+    var node = nodeByIdSafe(nodeId);
+    if (!node) return;
+    if (node.containerId) {
+      fitNodeContainer(nodeByIdSafe(node.containerId));
+      fitNodeAncestors(node.containerId);
+    }
+    resolveNodeOverlaps(nodeId);
+  }
+
   function freeLaneX(list, target) {
     var gap = 150;
     var base = Math.max(70, Math.round(target));
@@ -1947,10 +2070,15 @@
     return set;
   }
 
-  // 删除容器时是否连同子树一起删除：框架图的层、用例图的系统边界
+    // 删除容器时是否连同子树一起删除：框架图的层、用例图的系统边界，以及流程图/状态机/ER/类图的容器
   function nodeDeletesSubtree(node) {
     if (!node) return false;
-    return (type === 'framework' && node.kind === 'layer') || (type === 'usecase' && node.kind === 'boundary');
+    if ((type === 'framework' && node.kind === 'layer') || (type === 'usecase' && node.kind === 'boundary')) return true;
+    if (['flowchart', 'state', 'er', 'class'].indexOf(type) >= 0) {
+      var kinds = Charts[type].containerKinds;
+      return !!(kinds && kinds[node.kind]);
+    }
+    return false;
   }
 
   function deleteObject(kind, id) {
@@ -2039,6 +2167,10 @@
       setTimeout(function () { editObject('block', hit.id); }, 0);
       return;
     }
+    if (hit.kind === 'cell') {
+      setTimeout(function () { editObject('cell', hit.id, hit.cell); }, 0);
+      return;
+    }
     setTimeout(function () {
       editObject(hit.kind === 'selfmsg' ? 'message' : hit.kind, hit.id);
     }, 0);
@@ -2074,7 +2206,285 @@
     return { left: left, top: top, width: right - left, height: bottom - top, fontSize: fontSize };
   }
 
-  function editObject(kind, id) {
+  function cellTextRect(nodeId, cellId) {
+    var selector = '[data-hit="cell"][data-id="' + nodeId + '"][data-cell="' + cellId + '"]';
+    var el = refs.svg.querySelector(selector);
+    if (!el) return null;
+    var t = el.querySelector('text');
+    if (!t) return null;
+    var r = t.getBoundingClientRect();
+    if (r.width <= 0 && r.height <= 0) return null;
+    return {
+      left: r.left, top: r.top, width: r.width, height: r.height,
+      fontSize: parseFloat(getComputedStyle(t).fontSize) || 12.5
+    };
+  }
+
+  function cellBox(node, cellId) {
+    var chart = Charts[type];
+    var cfg = chart.nodeKinds[node.kind] || {};
+    var shape = node.shape || cfg.shape;
+    var layout = null;
+    if (shape === 'entityCard') layout = Render.entityLayout(node);
+    else if (shape === 'umlClass') layout = Render.classLayout(node);
+    if (layout) {
+      for (var i = 0; i < layout.cells.length; i++) {
+        if (layout.cells[i].id === cellId) {
+          var c = layout.cells[i];
+          return { x: c.x, y: c.y, w: c.w, h: c.h };
+        }
+      }
+    }
+    return Render.bboxOf(node);
+  }
+
+  function editCellObject(nodeId, cellId) {
+    var node = Render.nodeById(state, nodeId);
+    if (!node) return;
+    var chart = Charts[type];
+    var cfg = chart.nodeKinds[node.kind];
+    if (!cfg) return;
+    var shape = node.shape || cfg.shape;
+    var value = '';
+    var apply = null;
+    var editorOpts = null;
+    if (shape === 'entityCard') {
+      if (cellId === 'name') {
+        value = node.text || '';
+        apply = function (v) { node.text = v; };
+      } else {
+        var fm = cellId.match(/^field:(\d+):(type|name|keys|comment)$/);
+        if (!fm) return;
+        var fi = parseInt(fm[1], 10);
+        var field = (node.fields || [])[fi];
+        if (!field) return;
+        var prop = fm[2];
+        if (prop === 'type') {
+          value = (field.type || '') + (field.optional ? '?' : '');
+          apply = function (v) {
+            var optional = /\?\s*$/.test(v);
+            field.type = v.replace(/\?\s*$/, '');
+            field.optional = optional;
+          };
+        } else if (prop === 'name') {
+          value = field.name || '';
+          apply = function (v) { field.name = v; };
+        } else if (prop === 'keys') {
+          value = Array.isArray(field.keys) ? field.keys.join(', ') : (field.keys || '');
+          apply = function (v) {
+            field.keys = String(v).split(/[,\s]+/).map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean);
+          };
+        } else {
+          value = field.comment || '';
+          apply = function (v) { field.comment = v; };
+        }
+      }
+    } else if (shape === 'umlClass') {
+      if (cellId === 'name') {
+        value = node.text || '';
+        apply = function (v) { node.text = v; };
+      } else if (cellId === 'annotation') {
+        value = node.annotation ? '<<' + node.annotation + '>>' : '';
+        apply = function (v) {
+          var m = String(v).trim().replace(/^<<\s*/, '').replace(/\s*>>$/, '').replace(/[«»]/g, '').trim();
+          if (m) node.annotation = m;
+          else delete node.annotation;
+        };
+      } else {
+        var mm = cellId.match(/^(attr|method):(\d+):(scope|name|type|params|returnType)$/);
+        if (!mm) return;
+        var isMethod = mm[1] === 'method';
+        var list = isMethod ? node.methods : node.attributes;
+        if (!Array.isArray(list)) return;
+        var mi = parseInt(mm[2], 10);
+        if (mi < 0 || mi >= list.length) return;
+        var part = mm[3];
+        var member = Render.classMember.parse(list[mi]);
+        member.method = isMethod;
+        if (part === 'scope') {
+          editorOpts = { mode: 'select', options: Render.classMember.scopes };
+          value = member.scope;
+        } else if (part === 'name') {
+          editorOpts = { mode: 'text' };
+          value = member.name;
+        } else if (part === 'type') {
+          editorOpts = { mode: 'suggest', suggestions: Render.classMember.valueTypes };
+          value = member.type;
+        } else if (part === 'params') {
+          editorOpts = { mode: 'tags', suggestions: Render.classMember.valueTypes };
+          value = member.params;
+        } else {
+          editorOpts = { mode: 'suggest', suggestions: Render.classMember.types };
+          value = member.returnType;
+        }
+        apply = (function (arr, idx, mem, p) {
+          return function (v) {
+            if (p === 'scope') mem.scope = v;
+            else if (p === 'name') mem.name = v;
+            else if (p === 'type') mem.type = v;
+            else if (p === 'params') mem.params = v;
+            else if (p === 'returnType') mem.returnType = v;
+            arr[idx] = Render.classMember.serialize(mem);
+          };
+        })(list, mi, member, part);
+      }
+    }
+    if (!apply) return;
+    openEditor({
+      id: node.id,
+      editCell: cellId,
+      screenRect: cellTextRect(node.id, cellId),
+      box: cellBox(node, cellId),
+      mode: editorOpts ? editorOpts.mode : null,
+      options: editorOpts ? editorOpts.options : null,
+      suggestions: editorOpts ? editorOpts.suggestions : null,
+      value: value,
+      align: 'center',
+      apply: function (v) {
+        apply(v);
+        Render.fitNode(node, cfg);
+        if (node.containerId) {
+          fitNodeContainer(nodeByIdSafe(node.containerId));
+          fitNodeAncestors(node.containerId);
+        }
+      }
+    });
+  }
+
+  // —— ER 字段 / 类图属性与方法：针对单个单元格的插入与删除 ——
+  function insertField(nodeId, at) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n) return;
+      if (!Array.isArray(n.fields)) n.fields = [];
+      at = Math.max(0, Math.min(at, n.fields.length));
+      n.fields.splice(at, 0, { type: 'string', name: 'field', keys: [], comment: '' });
+      Render.fitNode(n, Charts[type].nodeKinds[n.kind]);
+      afterEntityResize(nodeId);
+    });
+    toast('已插入字段');
+  }
+
+  function removeField(nodeId, i) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n || !Array.isArray(n.fields) || !n.fields[i]) return;
+      n.fields.splice(i, 1);
+      Render.fitNode(n, Charts[type].nodeKinds[n.kind]);
+      afterEntityResize(nodeId);
+    });
+    toast('已删除字段');
+  }
+
+  function insertMember(nodeId, list, at) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n) return;
+      if (!Array.isArray(n[list])) n[list] = [];
+      at = Math.max(0, Math.min(at, n[list].length));
+      n[list].splice(at, 0, list === 'attributes' ? '- field: string' : '+ method(): void');
+      Render.fitNode(n, Charts[type].nodeKinds[n.kind]);
+      afterEntityResize(nodeId);
+    });
+    toast(list === 'attributes' ? '已插入属性' : '已插入方法');
+  }
+
+  function removeMember(nodeId, list, i) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n || !Array.isArray(n[list]) || !n[list][i]) return;
+      n[list].splice(i, 1);
+      Render.fitNode(n, Charts[type].nodeKinds[n.kind]);
+      afterEntityResize(nodeId);
+    });
+    toast(list === 'attributes' ? '已删除属性' : '已删除方法');
+  }
+
+  function moveField(nodeId, i, delta) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n || !Array.isArray(n.fields)) return;
+      var j = i + delta;
+      if (j < 0 || j >= n.fields.length) return;
+      var tmp = n.fields[i];
+      n.fields[i] = n.fields[j];
+      n.fields[j] = tmp;
+    });
+  }
+
+  function moveMember(nodeId, list, i, delta) {
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === nodeId; });
+      if (!n || !Array.isArray(n[list])) return;
+      var j = i + delta;
+      if (j < 0 || j >= n[list].length) return;
+      var tmp = n[list][i];
+      n[list][i] = n[list][j];
+      n[list][j] = tmp;
+    });
+  }
+
+  // 点击活动行右侧 ▲▼ 按钮时移动该行，并让高亮跟随移动后的行
+  function moveRowByHit(hit) {
+    if (hit.disabled === '1') return;   // 顶部/底部越界方向按钮置灰禁用，不响应
+    var node = Render.nodeById(state, hit.id);
+    if (!node) return;
+    var dir = parseInt(hit.dir, 10) || 0;
+    var m = /^(field|attr|method):(\d+)$/.exec(hit.row);
+    if (!m) return;
+    var kind = m[1];
+    var idx = parseInt(m[2], 10);
+    var listName = kind === 'field' ? 'fields' : kind === 'attr' ? 'attributes' : 'methods';
+    var list = node[listName];
+    if (!Array.isArray(list)) return;
+    var j = idx + dir;
+    if (j < 0 || j >= list.length) return;
+    mutate(function (s) {
+      var n = s.nodes.find(function (x) { return x.id === node.id; });
+      if (!n || !Array.isArray(n[listName])) return;
+      var tmp = n[listName][idx];
+      n[listName][idx] = n[listName][j];
+      n[listName][j] = tmp;
+    });
+    if (activeRow) {
+      var subKey = (activeRow.cellId || '').replace(/^(field|attr|method):\d+:/, '');
+      setActiveRow({ nodeId: node.id, rowKey: kind + ':' + j, cellId: kind + ':' + j + ':' + subKey });
+    }
+  }
+
+  function cellRowActions(node, cellId) {
+    var fm = cellId.match(/^field:(\d+):(type|name|keys|comment)$/);
+    if (fm) {
+      var i = parseInt(fm[1], 10);
+      var total = (node.fields || []).length;
+      return [
+        { label: '上移此字段', disabled: i <= 0, action: function () { moveField(node.id, i, -1); } },
+        { label: '下移此字段', disabled: i >= total - 1, action: function () { moveField(node.id, i, 1); } },
+        { sep: true },
+        { label: '在上方插入字段', action: function () { insertField(node.id, i); } },
+        { label: '在下方插入字段', action: function () { insertField(node.id, i + 1); } },
+        { label: '删除此字段', danger: true, action: function () { removeField(node.id, i); } }
+      ];
+    }
+    var am = cellId.match(/^(attr|method):(\d+):(scope|name|type|params|returnType)$/);
+    if (am) {
+      var list = am[1] === 'attr' ? 'attributes' : 'methods';
+      var i2 = parseInt(am[2], 10);
+      var label = am[1] === 'attr' ? '属性' : '方法';
+      var total2 = (node[list] || []).length;
+      return [
+        { label: '上移此' + label, disabled: i2 <= 0, action: function () { moveMember(node.id, list, i2, -1); } },
+        { label: '下移此' + label, disabled: i2 >= total2 - 1, action: function () { moveMember(node.id, list, i2, 1); } },
+        { sep: true },
+        { label: '在上方插入' + label, action: function () { insertMember(node.id, list, i2); } },
+        { label: '在下方插入' + label, action: function () { insertMember(node.id, list, i2 + 1); } },
+        { label: '删除此' + label, danger: true, action: function () { removeMember(node.id, list, i2); } }
+      ];
+    }
+    return [];
+  }
+
+  function editObject(kind, id, cell) {
     if (!state) return;
     if (type === 'sequence') {
       var ed = S.editor(state, kind, id);
@@ -2083,6 +2493,10 @@
         ed.screenRect = editorTextRect(kind, id);
         openEditor(ed);
       }
+      return;
+    }
+    if (kind === 'cell') {
+      editCellObject(id, cell);
       return;
     }
     if (kind === 'node') {
@@ -2103,6 +2517,13 @@
         apply: function (value) {
           node.text = value;
           Render.fitNode(node, cfg);
+          if (type === 'class' && node.kind === 'class') {
+            /* 类名变动会重新计算尺寸，容器随后贴合 */
+          }
+          if (node.containerId) {
+            fitNodeContainer(nodeByIdSafe(node.containerId));
+            fitNodeAncestors(node.containerId);
+          }
         }
       });
       return;
@@ -2132,14 +2553,190 @@
     editObject(sel.kind, sel.id);
   }
 
+  // —— 自定义下拉面板：替代原生 select / datalist ——
+  // 原生下拉在系统偏好为暗色时，即便页面声明 color-scheme: light 也可能渲染成黑色，
+  // 故改用受主题变量控制的 HTML 面板，保证明暗主题下颜色一致、可控。
+  var suggestState = null;   // { pop, items, activeIdx, onPick, setActive, pickItem }
+
+  function closeSuggest() {
+    if (!suggestState) return;
+    if (suggestState.pop && suggestState.pop.parentNode) suggestState.pop.parentNode.removeChild(suggestState.pop);
+    suggestState = null;
+  }
+
+  function openSuggest(anchor, entries, cfg) {
+    cfg = cfg || {};
+    closeSuggest();
+    var st = { pop: null, items: [], activeIdx: -1, onPick: cfg.onPick };
+    var pop = document.createElement('div');
+    pop.className = 'suggest-pop';
+    st.pop = pop;
+
+    st.setActive = function (i) {
+      if (st.activeIdx >= 0 && st.items[st.activeIdx]) st.items[st.activeIdx].classList.remove('is-active');
+      st.activeIdx = i;
+      if (st.activeIdx >= 0 && st.items[st.activeIdx]) {
+        st.items[st.activeIdx].classList.add('is-active');
+        st.items[st.activeIdx].scrollIntoView({ block: 'nearest' });
+      }
+    };
+    st.pickItem = function (item) {
+      var val = item.getAttribute('data-value');
+      closeSuggest();
+      if (st.onPick) st.onPick(val, item.textContent);
+    };
+
+    (entries || []).forEach(function (o) {
+      var val = (o && o.value != null) ? String(o.value) : String(o);
+      var label = (o && o.label != null) ? String(o.label) : val;
+      var item = document.createElement('div');
+      item.className = 'suggest-item' + (val === String(cfg.current) ? ' is-selected' : '');
+      item.textContent = label;
+      item.setAttribute('data-value', val);
+      item.addEventListener('pointerdown', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+      item.addEventListener('click', function () { st.pickItem(item); });
+      pop.appendChild(item);
+      st.items.push(item);
+    });
+
+    refs.editorLayer.appendChild(pop);
+
+    var layerH = refs.editorLayer.offsetHeight || 0;
+    var ax = anchor.offsetLeft, ay = anchor.offsetTop, ah = anchor.offsetHeight, aw = anchor.offsetWidth;
+    pop.style.minWidth = Math.max(aw, 140) + 'px';
+    pop.style.left = ax + 'px';
+    var belowTop = ay + ah + 4;
+    var estH = Math.min(st.items.length * 30 + 8, 260);
+    if (belowTop + estH > layerH && ay - estH > 4) {
+      pop.style.top = (ay - 4) + 'px';
+      pop.style.transform = 'translateY(-100%)';
+    } else {
+      pop.style.top = belowTop + 'px';
+      pop.style.transform = '';
+    }
+
+    var curIdx = -1;
+    if (cfg.current != null) {
+      (entries || []).forEach(function (o, i) {
+        var val = (o && o.value != null) ? String(o.value) : String(o);
+        if (val === String(cfg.current)) curIdx = i;
+      });
+    }
+    st.setActive(curIdx);
+    suggestState = st;
+    return pop;
+  }
+
+  function handleSuggestKey(ev) {
+    if (!suggestState) return false;
+    var st = suggestState;
+    if (ev.key === 'Escape') { ev.preventDefault(); closeSuggest(); return true; }
+    if (!st.items.length) return false;
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); st.setActive((st.activeIdx + 1) % st.items.length); return true; }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); st.setActive((st.activeIdx - 1 + st.items.length) % st.items.length); return true; }
+    if (ev.key === 'Enter') {
+      if (st.activeIdx >= 0 && st.items[st.activeIdx]) { ev.preventDefault(); st.pickItem(st.items[st.activeIdx]); return true; }
+    }
+    return false;
+  }
+
   function openEditor(opts) {
     if (!opts) return;
     commitEditor();
-    var input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'text-editor';
-    input.value = opts.text == null ? '' : opts.text;
-    input.spellcheck = false;
+    var mode = opts.mode || 'text';
+    var initialValue = opts.value != null ? opts.value : opts.text;
+    var el, focusEl, pickTag = null;
+
+    function makeTagChip(text) {
+      var chip = document.createElement('span');
+      chip.className = 'tag-chip';
+      var label = document.createElement('span');
+      label.className = 'tag-label';
+      label.textContent = text;
+      chip.appendChild(label);
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'tag-x';
+      x.textContent = '×';
+      x.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); ev.preventDefault(); });
+      x.addEventListener('click', function () {
+        chip.remove();
+        if (focusEl && focusEl.focus) focusEl.focus();
+      });
+      chip.appendChild(x);
+      return chip;
+    }
+
+    if (mode === 'select') {
+      el = document.createElement('div');
+      el.className = 'text-editor select-editor';
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('role', 'combobox');
+      var selLabel = document.createElement('span');
+      selLabel.className = 'select-value';
+      var curOpt = (opts.options || []).filter(function (o) { return o.value === initialValue; })[0];
+      selLabel.textContent = curOpt ? (curOpt.label != null ? curOpt.label : curOpt.value) : (initialValue == null ? '' : String(initialValue));
+      el.appendChild(selLabel);
+      el.setAttribute('data-value', initialValue == null ? '' : String(initialValue));
+      focusEl = el;
+    } else if (mode === 'tags') {
+      el = document.createElement('div');
+      el.className = 'text-editor tag-editor';
+      var tags = Array.isArray(initialValue) ? initialValue : [];
+      tags.forEach(function (t) { if (t) el.appendChild(makeTagChip(String(t))); });
+      var tagInput = document.createElement('input');
+      tagInput.type = 'text';
+      tagInput.className = 'tag-input';
+      tagInput.spellcheck = false;
+      tagInput.placeholder = '输入或选择类型，可添加多个';
+      el.appendChild(tagInput);
+      focusEl = tagInput;
+      pickTag = function (val) {
+        el.insertBefore(makeTagChip(String(val)), tagInput);
+        tagInput.value = '';
+        tagInput.focus();
+        openSuggest(el, opts.suggestions || [], { current: '', onPick: pickTag });
+      };
+      tagInput.addEventListener('keydown', function (ev) {
+        ev.stopPropagation();
+        if (handleSuggestKey(ev)) return;
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          var v = tagInput.value.trim();
+          if (v) { el.insertBefore(makeTagChip(v), tagInput); tagInput.value = ''; }
+        } else if (ev.key === 'Backspace' && !tagInput.value) {
+          var last = tagInput.previousElementSibling;
+          if (last && last.classList.contains('tag-chip')) last.remove();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          cancelEditorSilently();
+          renderAll();
+        } else if (ev.key === 'ArrowDown' && !suggestState) {
+          ev.preventDefault();
+          openSuggest(el, opts.suggestions || [], { current: '', onPick: pickTag });
+        }
+      });
+      // 输入完整建议词自动成 chip；否则按输入过滤建议
+      tagInput.addEventListener('input', function () {
+        var v = tagInput.value.trim();
+        if (v && (opts.suggestions || []).indexOf(v) >= 0) {
+          el.insertBefore(makeTagChip(v), tagInput);
+          tagInput.value = '';
+          closeSuggest();
+          return;
+        }
+        var filtered = (opts.suggestions || []).filter(function (s) { return s.indexOf(v) >= 0; });
+        closeSuggest();
+        openSuggest(el, filtered, { current: '', onPick: pickTag });
+      });
+    } else {
+      el = document.createElement('input');
+      el.type = 'text';
+      el.className = 'text-editor';
+      el.value = initialValue == null ? '' : initialValue;
+      el.spellcheck = false;
+      focusEl = el;
+    }
 
     var k = state.view.k;
     var boxW;
@@ -2148,58 +2745,135 @@
     if (opts.screenRect) {
       // 编辑框以原文本中心为中心，文字居中，保证与画布上的文字位置对齐
       var wrapRect = refs.wrap.getBoundingClientRect();
-      boxW = Math.min(360, Math.max(110, opts.screenRect.width + 44));
+      var minBoxW = mode === 'tags' ? 240 : 110;
+      var maxBoxW = mode === 'tags' ? 460 : 360;
+      boxW = Math.min(maxBoxW, Math.max(minBoxW, opts.screenRect.width + 44));
       var scx = opts.screenRect.left - wrapRect.left + opts.screenRect.width / 2;
       var scy = opts.screenRect.top - wrapRect.top + opts.screenRect.height / 2;
       left = scx - boxW / 2;
       top = scy - 15;
-      input.style.fontSize = (opts.screenRect.fontSize || 14) + 'px';
+      el.style.fontSize = (opts.screenRect.fontSize || 14) + 'px';
     } else {
-      boxW = Math.min(Math.max(96, (opts.box.w || 160) * k), 320);
+      var minBoxW2 = mode === 'tags' ? 240 : 96;
+      var maxBoxW2 = mode === 'tags' ? 460 : 320;
+      boxW = Math.min(Math.max(minBoxW2, (opts.box.w || 160) * k), maxBoxW2);
       var cx = state.view.x + (opts.box.x + opts.box.w / 2) * k;
       var cy = state.view.y + (opts.box.y + opts.box.h / 2) * k;
       left = cx - boxW / 2;
       if (opts.align === 'left') left = state.view.x + opts.box.x * k;
       else if (opts.align === 'right') left = state.view.x + (opts.box.x + opts.box.w) * k - boxW;
       top = cy - 15;
-      input.style.fontSize = '14px';
+      el.style.fontSize = '14px';
     }
-    input.style.width = boxW + 'px';
-    input.style.left = Math.max(4, left) + 'px';
-    input.style.top = Math.max(4, top) + 'px';
+    el.style.width = boxW + 'px';
+    el.style.left = Math.max(4, left) + 'px';
+    el.style.top = Math.max(4, top) + 'px';
 
-    refs.editorLayer.appendChild(input);
-    editing = { el: input, opts: opts };
+    refs.editorLayer.appendChild(el);
+    editing = { el: el, opts: opts, mode: mode };
     renderAll();
-    input.focus();
-    input.select();
+    focusEl.focus();
+    if (focusEl.select) focusEl.select();
 
-    input.addEventListener('keydown', function (ev) {
-      ev.stopPropagation();
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        commitEditor();
-      } else if (ev.key === 'Escape') {
-        ev.preventDefault();
-        cancelEditorSilently();
-        renderAll();
-      }
-    });
-    input.addEventListener('blur', function () {
-      commitEditor();
-    });
+    if (mode === 'select') {
+      var openSelect = function () {
+        openSuggest(el, opts.options, {
+          current: el.getAttribute('data-value'),
+          onPick: function (val, label) {
+            el.setAttribute('data-value', val);
+            el.querySelector('.select-value').textContent = label;
+            commitEditor();
+          }
+        });
+      };
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (suggestState) { closeSuggest(); return; }
+        openSelect();
+      });
+      el.addEventListener('keydown', function (ev) {
+        ev.stopPropagation();
+        if (handleSuggestKey(ev)) return;
+        if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          if (!suggestState) openSelect();
+        }
+      });
+      el.addEventListener('blur', function () { commitEditor(); });
+    } else if (mode === 'tags') {
+      el.addEventListener('focusout', function (ev) {
+        if (el.contains(ev.relatedTarget)) return;
+        setTimeout(function () { if (editing) commitEditor(); }, 0);
+      });
+      tagInput.addEventListener('focus', function () {
+        if (suggestState) return;
+        openSuggest(el, opts.suggestions || [], { current: '', onPick: pickTag });
+      });
+      tagInput.addEventListener('click', function () {
+        if (suggestState) return;
+        openSuggest(el, opts.suggestions || [], { current: '', onPick: pickTag });
+      });
+    } else if (mode === 'suggest') {
+      el.addEventListener('keydown', function (ev) {
+        ev.stopPropagation();
+        if (handleSuggestKey(ev)) return;
+        if (ev.key === 'Enter') { ev.preventDefault(); commitEditor(); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); cancelEditorSilently(); renderAll(); }
+      });
+      el.addEventListener('blur', function () { commitEditor(); });
+      el.addEventListener('focus', function () {
+        if (suggestState) return;
+        openSuggest(el, opts.suggestions || [], { current: el.value, onPick: function (val) { el.value = val; commitEditor(); } });
+      });
+      el.addEventListener('click', function () {
+        if (suggestState) return;
+        openSuggest(el, opts.suggestions || [], { current: el.value, onPick: function (val) { el.value = val; commitEditor(); } });
+      });
+      el.addEventListener('input', function () {
+        var filtered = (opts.suggestions || []).filter(function (s) { return s.indexOf(el.value) >= 0; });
+        closeSuggest();
+        openSuggest(el, filtered, { current: el.value, onPick: function (val) { el.value = val; commitEditor(); } });
+      });
+    } else {
+      el.addEventListener('keydown', function (ev) {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); commitEditor(); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); cancelEditorSilently(); renderAll(); }
+      });
+      el.addEventListener('blur', function () { commitEditor(); });
+    }
   }
 
   function commitEditor() {
     if (!editing) return;
     var ed = editing;
     editing = null;
-    var value = ed.el.value.replace(/\s+$/g, '').replace(/^\s+/g, '');
+    closeSuggest();
+    var oldValue = ed.opts.value != null ? ed.opts.value : ed.opts.text;
+    var value;
+    var changed;
+    if (ed.mode === 'tags') {
+      value = Array.prototype.map.call(ed.el.querySelectorAll('.tag-label'), function (s) { return s.textContent; });
+      changed = JSON.stringify(value) !== JSON.stringify(Array.isArray(oldValue) ? oldValue : []);
+    } else if (ed.mode === 'select') {
+      value = ed.el.getAttribute('data-value') || '';
+      changed = value !== (oldValue == null ? '' : oldValue);
+    } else {
+      value = ed.el.value.replace(/\s+$/g, '').replace(/^\s+/g, '');
+      changed = value !== (oldValue == null ? '' : oldValue);
+    }
     if (ed.el.parentNode) ed.el.parentNode.removeChild(ed.el);
-    if (value !== (ed.opts.text == null ? '' : ed.opts.text)) {
+    if (changed) {
       pushUndo();
       ed.opts.apply(value);
       saveState();
+      // 实体/类尺寸变化后做碰撞分离，避免盖住相邻图形
+      var editedNode = Render.nodeById(state, ed.opts.id);
+      if (editedNode) {
+        var ecfg = Charts[type] && Charts[type].nodeKinds[editedNode.kind];
+        var eshape = editedNode.shape || (ecfg && ecfg.shape);
+        if (eshape === 'entityCard' || eshape === 'umlClass') resolveNodeOverlaps(editedNode.id);
+      }
     }
     renderAll();
   }
@@ -2208,6 +2882,7 @@
     if (!editing) return;
     var ed = editing;
     editing = null;
+    closeSuggest();
     if (ed.el.parentNode) ed.el.parentNode.removeChild(ed.el);
   }
 
@@ -2295,6 +2970,7 @@
     if (hit.kind === 'note') return { kind: 'note', id: hit.id };
     if (hit.kind === 'rect-bg') return { kind: 'rect', id: hit.id };
     if (hit.kind === 'node' || hit.kind === 'edge') return { kind: hit.kind, id: hit.id };
+    if (hit.kind === 'cell') return { kind: 'node', id: hit.id };
     return null;
   }
 
@@ -3069,8 +3745,12 @@
     return {
       kind: el.getAttribute('data-hit'),
       id: el.getAttribute('data-id'),
+      cell: el.getAttribute('data-cell'),
       side: el.getAttribute('data-side'),
-      end: el.getAttribute('data-end')
+      end: el.getAttribute('data-end'),
+      row: el.getAttribute('data-row'),
+      dir: el.getAttribute('data-dir'),
+      disabled: el.getAttribute('data-disabled')
     };
   }
 
@@ -3089,6 +3769,10 @@
     var text = String(label || '');
     var I = U.menuIcons || {};
     var isCreate = /创建|新建|添加/.test(text);
+    function withPlus(base) {
+      if (!base) return '';
+      return isCreate && base !== I.add && U.menuIconWithPlus ? U.menuIconWithPlus(base) : base;
+    }
     if (danger && /删除|清空/.test(text)) return I.trash || '';
     if (/清空/.test(text)) return I.clear || '';
     if (/删除/.test(text)) return I.trash || '';
@@ -3098,29 +3782,76 @@
     if (/下移|下对齐|置底|底层/.test(text)) return I.down || I.z || '';
     if (/分割线/.test(text)) return I.divider || '';
     if (/阶段色|颜色/.test(text)) return I.color || '';
+    if (/适应/.test(text)) return I.fit || '';
+    if (/自动排列|排列/.test(text)) return I.layout || '';
+    if (/恢复直线/.test(text)) return I.lineSolid || I.line || '';
+    if (/反转/.test(text)) return I.swap || '';
+    if (/切换实线|实线\/虚线/.test(text)) return I.lineDashed || '';
+    if (/清除备注关联/.test(text)) return I.unlink || I.edit || '';
+    if (/清除注解/.test(text)) return I.annotation || I.edit || '';
+    if (/设为接口/.test(text)) return I.iface || I.edit || '';
+    if (/设为抽象类/.test(text)) return I.abstract || I.edit || '';
+    if (/起点多重度/.test(text)) return I.multStart || '';
+    if (/终点多重度/.test(text)) return I.multEnd || '';
+    if (/恰好一个/.test(text)) return I.cardOne || '';
+    if (/零或一个/.test(text)) return I.cardZeroOne || '';
+    if (/一个或多个/.test(text)) return I.cardOneMany || '';
+    if (/零或多个/.test(text)) return I.cardZeroMany || '';
+    if (/双向继承/.test(text)) return I.relBidiInherit || '';
+    if (/继承/.test(text)) return I.relInherit || '';
+    if (/实现/.test(text)) return I.relRealize || '';
+    if (/组合/.test(text)) return I.relCompose || '';
+    if (/聚合/.test(text)) return I.relAggregate || '';
+    if (/双向关联/.test(text)) return I.relBidi || '';
+    if (/关联/.test(text)) return I.relAssociate || '';
+    if (/依赖/.test(text)) return I.relDepend || '';
+    if (/虚线链接/.test(text)) return I.relDashed || '';
+    if (/链接/.test(text)) return I.relLink || '';
+    if (/^(无|1|0\.\.1|0\.\.\*|1\.\.\*|\*)$/.test(text)) return '';
     if (/重命名|编辑|设为|恢复/.test(text)) return I.edit || '';
-    if (/选择|切换/.test(text)) return I.select || '';
     if (/复制/.test(text)) return I.duplicate || '';
     if (/类型/.test(text)) return I.type || '';
     if (/层级/.test(text)) return I.z || '';
-    if (/适应/.test(text)) return I.fit || '';
-    if (/自动排列|排列/.test(text)) return I.layout || '';
     var base = null;
     if (/系统边界|边界/.test(text)) base = I.boundary || I.group;
-    else if (/外部实体|实体/.test(text)) base = I.entity || I.add;
-    else if (/处理过程|过程/.test(text)) base = I.process || I.add;
+    else if (/外部实体/.test(text)) base = (type === 'er' ? I.entityCard : I.entity) || I.add;
+    else if (/实体/.test(text)) base = (type === 'er' ? I.entityCard : I.entity) || I.add;
+    else if (/输入\/输出/.test(text)) base = I.io || I.add;
+    else if (/子流程/.test(text)) base = I.subroutine || I.add;
+    else if (/处理过程|处理/.test(text)) base = (type === 'flowchart' ? I.processBox : I.process) || I.add;
+    else if (/判断/.test(text)) base = I.decision || I.add;
+    else if (/开始\/结束/.test(text)) base = I.terminal || I.add;
+    else if (/新建开始/.test(text) || /^开始$/.test(text)) base = I.start || I.add;
+    else if (/新建结束/.test(text) || /^结束$/.test(text)) base = I.end || I.add;
+    else if (/复合状态/.test(text)) base = I.composite || I.add;
+    else if (/分叉/.test(text)) base = I.fork || I.add;
+    else if (/汇合/.test(text)) base = I.join || I.add;
+    else if (/新建选择/.test(text)) base = I.choice || I.add;
+    else if (/状态/.test(text)) base = I.state || I.add;
+    else if (/数据库/.test(text)) base = I.database || I.add;
     else if (/数据存储|存储/.test(text)) base = I.store || I.add;
+    else if (/六边形/.test(text)) base = I.hexagon || I.add;
+    else if (/圆形/.test(text)) base = I.circle || I.add;
+    else if (/文档/.test(text)) base = I.document || I.add;
+    else if (/手动操作/.test(text)) base = I.manual || I.add;
+    else if (/子图/.test(text)) base = I.subgraph || I.group;
     else if (/阶段/.test(text)) base = I.stage || I.add;
     else if (/备注|便签/.test(text)) base = I.note || I.add;
-    else if (/分组/.test(text)) base = I.group || I.add;
+    else if (/新建类/.test(text)) base = I.classIcon || I.type || I.add;
+    else if (/命名空间/.test(text)) base = I.namespace || I.group;
+    else if (/添加字段|字段/.test(text)) base = I.field || I.edit || I.add;
+    else if (/添加属性|属性/.test(text)) base = I.attribute || I.edit || I.add;
+    else if (/添加方法|方法/.test(text)) base = I.method || I.edit || I.add;
+    else if (/分组/.test(text)) base = (type === 'dfd' ? I.groupDfd : type === 'er' ? I.groupEr : I.group) || I.add;
     else if (/模块/.test(text)) base = I.module || I.add;
     else if (/层/.test(text)) base = I.layer || I.add;
     else if (/参与者|角色/.test(text)) base = I.actor || I.add;
     else if (/用例/.test(text)) base = I.usecase || I.type || I.add;
     else if (/loop|alt|par|opt/.test(text)) base = I.type || I.add;
-    else if (/连线|数据流|调用/.test(text)) base = I.line || I.add;
-    if (base) return isCreate && base !== I.add ? (U.menuIconWithPlus ? U.menuIconWithPlus(base) : base) : base;
+    else if (/连线|数据流|调用|迁移|关系/.test(text)) base = I.line || I.add;
+    if (base) return withPlus(base);
     if (isCreate) return I.add || '';
+    if (/选择|切换/.test(text)) return I.select || '';
     return I.select || '';
   }
 
@@ -3645,6 +4376,14 @@
       hideMenu();
     });
 
+    // 点击自定义下拉面板或编辑器以外的区域时关闭下拉
+    document.addEventListener('pointerdown', function (e) {
+      if (!suggestState) return;
+      if (suggestState.pop && suggestState.pop.contains(e.target)) return;
+      if (editing && editing.el && editing.el.contains(e.target)) return;
+      closeSuggest();
+    });
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', function (e) {
       if (e.code === 'Space') spaceDown = false;
@@ -3661,6 +4400,16 @@
     });
   }
 
+  // 类图顶部单元格（类名 name / 注解 annotation）不参与单元格选中高亮，右键直接弹出类菜单。
+  // 其中注解单元格也不响应双击编辑（由类右键菜单切换）；类名单元格仍支持双击原地重命名。
+  function isClassHeaderCell(node, cellId) {
+    return type === 'class' && node && node.kind === 'class' &&
+      (cellId === 'name' || cellId === 'annotation');
+  }
+  function isClassAnnotationCell(node, cellId) {
+    return type === 'class' && node && node.kind === 'class' && cellId === 'annotation';
+  }
+
   function onPointerDown(e) {
     if (e.button === 2) return;
     if (!project || !state) return;
@@ -3672,6 +4421,13 @@
     var chart = Charts[type];
     var hit = locate(e.target);
     var world = toWorld(e);
+    if (hit && hit.kind === 'rowmove') {
+      moveRowByHit(hit);
+      return;
+    }
+    var headerCell = hit && hit.kind === 'cell' && isClassHeaderCell(Render.nodeById(state, hit.id), hit.cell);
+    var annotationCell = hit && hit.kind === 'cell' && isClassAnnotationCell(Render.nodeById(state, hit.id), hit.cell);
+    setActiveRow(hit && hit.kind === 'cell' && !headerCell ? { nodeId: hit.id, rowKey: Render.cellRowKey(hit.cell), cellId: hit.cell } : null);
 
     if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
       if (!hit || hit.kind === 'bg') {
@@ -3708,16 +4464,16 @@
         editable = hit.kind === 'participant' || hit.kind === 'message' || hit.kind === 'selfmsg' ||
           hit.kind === 'group' || hit.kind === 'divider' || hit.kind === 'block' || hit.kind === 'note';
       } else {
-        editable = hit.kind === 'node' || hit.kind === 'edge';
+        editable = hit.kind === 'node' || hit.kind === 'edge' || (hit.kind === 'cell' && !annotationCell);
       }
     }
     if (editable && lastTap && lastTap.id === hit.id && lastTap.kind === hit.kind &&
-      lastTap.type === type && now - lastTap.time < 420) {
+      (lastTap.cell || '') === (hit.cell || '') && lastTap.type === type && now - lastTap.time < 420) {
       lastTap = null;
       openQuickEdit(hit, e.clientX, e.clientY);
       return;
     }
-    lastTap = editable ? { id: hit.id, kind: hit.kind, time: now, type: type } : null;
+    lastTap = editable ? { id: hit.id, kind: hit.kind, cell: hit.cell || '', time: now, type: type } : null;
 
     if (!chart.generic) {
       S.pointerDown(hit, world, e, api);
@@ -3745,6 +4501,18 @@
       beginNodeResize(e, hit);
       return;
     }
+    if (hit.kind === 'cell') {
+      var cellNode = Render.nodeById(state, hit.id);
+      if (!cellNode) return;
+      var inMultiCell = multiSel.some(function (i) { return i.kind === 'node' && i.id === cellNode.id; });
+      if (!inMultiCell) select({ kind: 'node', id: cellNode.id });
+      if (e.shiftKey) {
+        beginConnect(e, cellNode.id);
+        return;
+      }
+      beginNodeDrag(e, cellNode);
+      return;
+    }
     if (hit.kind === 'node') {
       var node = Render.nodeById(state, hit.id);
       if (!node) return;
@@ -3768,6 +4536,8 @@
     if (editing) commitEditor();
     var hit = locate(e.target);
     var world = toWorld(e);
+    var headerCell = hit && hit.kind === 'cell' && isClassHeaderCell(Render.nodeById(state, hit.id), hit.cell);
+    setActiveRow(hit && hit.kind === 'cell' && !headerCell ? { nodeId: hit.id, rowKey: Render.cellRowKey(hit.cell), cellId: hit.cell } : null);
 
     if (type === 'sequence') {
       if (hit && hit.kind !== 'bg') selectForHit(hit);
@@ -3782,10 +4552,26 @@
       showMenu(chart.createMenu(state, world), e.clientX, e.clientY);
       return;
     }
-    if (hit.kind === 'node') {
+    if (hit.kind === 'cell' || hit.kind === 'node') {
       var node = Render.nodeById(state, hit.id);
       if (!node) return;
       select({ kind: 'node', id: node.id });
+      if (hit.kind === 'cell' && isClassHeaderCell(node, hit.cell)) {
+        showMenu(chart.nodeMenu(state, node), e.clientX, e.clientY);
+        return;
+      }
+      if (hit.kind === 'cell') {
+        // 单元格均可双击原地编辑，因此右键菜单不再提供「编辑此单元格」，仅保留行级结构操作
+        var cellItems = [];
+        var rowOps = cellRowActions(node, hit.cell);
+        if (rowOps.length) {
+          cellItems.push.apply(cellItems, rowOps);
+          cellItems.push({ sep: true });
+        }
+        cellItems.push({ label: '删除', danger: true, action: function () { deleteObject('node', node.id); } });
+        showMenu(cellItems, e.clientX, e.clientY);
+        return;
+      }
       showMenu(chart.nodeMenu(state, node), e.clientX, e.clientY);
       return;
     }
@@ -4041,7 +4827,7 @@
     var hint = document.createElement('p');
     hint.className = 'empty-note';
     hint.style.margin = '0 0 10px';
-    hint.textContent = I18n.t('导入后将替换当前「%s」页面的内容。导入时会校验图表类型，不匹配会提示错误。', I18n.t(Charts[type].name));
+    hint.textContent = I18n.t('导入后将替换当前「%s」页面的内容。若代码的图表类型与当前页不一致，会提供一键切换到对应类型并导入。', I18n.t(Charts[type].name));
 
     var tools = document.createElement('div');
     tools.className = 'import-tools';
@@ -4061,6 +4847,71 @@
     body.appendChild(wrapper);
     body.appendChild(errBox);
 
+    function isBlankState(st) {
+      if (!st) return true;
+      if (Array.isArray(st.nodes) && st.nodes.length) return false;
+      if (Array.isArray(st.edges) && st.edges.length) return false;
+      if (Array.isArray(st.participants) && st.participants.length) return false;
+      if (Array.isArray(st.messages) && st.messages.length) return false;
+      if (Array.isArray(st.groups) && st.groups.length) return false;
+      if (Array.isArray(st.notes) && st.notes.length) return false;
+      if (Array.isArray(st.rects) && st.rects.length) return false;
+      return true;
+    }
+
+    function showImportError(err) {
+      errBox.innerHTML = '<strong>导入失败</strong>' + U.escapeHtml(err.message).replace(/\n/g, '<br>');
+      var detected = err && err.detectedType;
+      if (detected && detected !== type && Charts[detected]) {
+        var wrapBtn = document.createElement('div');
+        wrapBtn.style.marginTop = '10px';
+        var switchBtn = document.createElement('button');
+        switchBtn.type = 'button';
+        switchBtn.className = 'btn primary';
+        switchBtn.textContent = I18n.t('切换到「%s」并导入', I18n.t(Charts[detected].name));
+        switchBtn.addEventListener('click', function () {
+          runImport(detected, textarea.value, true);
+        });
+        wrapBtn.appendChild(switchBtn);
+        errBox.appendChild(wrapBtn);
+      }
+      errBox.hidden = false;
+    }
+
+    function runImport(targetType, value, switching) {
+      errBox.hidden = true;
+      try {
+        var next = Codec.fromText(targetType, value);
+        var switched = false;
+        if (targetType !== type) {
+          setType(targetType);
+          switched = true;
+          if (!isBlankState(state)) {
+            var pages = project.pages[targetType] || (project.pages[targetType] = []);
+            var name = Project.uniquePageName(pages, Project.typeName(targetType) + ' ' + (pages.length + 1));
+            var newPage = Project.makePage(targetType, name, false);
+            pages.push(newPage);
+            touchStructure();
+            project.lastActive[targetType] = newPage.id;
+            setType(targetType, { pageId: newPage.id });
+          }
+        }
+        pushUndo();
+        replaceState(next);
+        sel = null;
+        preview = null;
+        hover = null;
+        closeModal();
+        renderAll();
+        saveState();
+        requestAnimationFrame(function () { fitView(); });
+        if (switched || switching) toast(I18n.t('已切换到「%s」并导入', I18n.t(Charts[targetType].name)));
+        else toast('已导入 Mermaid 代码');
+      } catch (err) {
+        showImportError(err);
+      }
+    }
+
     openModal({
       title: '导入 Mermaid 到当前页',
       subtitle: Charts[type].name,
@@ -4071,23 +4922,7 @@
           label: '导入并替换',
           primary: true,
           onClick: function () {
-            errBox.hidden = true;
-            try {
-              var next = Codec.fromText(type, textarea.value);
-              pushUndo();
-              replaceState(next);
-              sel = null;
-              preview = null;
-              hover = null;
-              closeModal();
-              renderAll();
-              saveState();
-              requestAnimationFrame(function () { fitView(); });
-              toast('已导入 Mermaid 代码');
-            } catch (err) {
-              errBox.innerHTML = '<strong>导入失败</strong>' + U.escapeHtml(err.message).replace(/\n/g, '<br>');
-              errBox.hidden = false;
-            }
+            runImport(type, textarea.value, false);
           }
         }
       ]
