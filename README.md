@@ -46,6 +46,7 @@ Mermaid Designer 是一个完全运行在浏览器中的可视化图表编辑器
 | 自动排列 | 层次图、用例图、时序图、数据流图、流程图、状态机、实体关系图、类图支持一键重排；框架图为自由画布 |
 | 对齐与分布 | 框架图多选节点后支持左/右/上/下对齐、水平/垂直居中、水平/纵向等间距分布 |
 | 外观与语言 | 明亮/黑暗主题；中文、English、Español、Deutsch、日本語、Ελληνικά、Русский 七种界面语言 |
+| AI Agent Skill | 帮助弹窗可保存 Agent Skill 包（九类图表的 Mermaid 格式规范 + 零依赖校验脚本），供 CodeBuddy / Claude Code / Cursor 等 AI 助手按本工具格式生成图表 |
 | 快捷键 | `Ctrl+S` 保存、`Ctrl+Shift+S` 另存为、`Ctrl+Z` / `Ctrl+Y` 撤销重做、`Delete` 删除、滚轮缩放；框架图另有多选对齐快捷键 |
 
 ## 快速开始
@@ -185,6 +186,23 @@ flowchart TD
   n3 -->|锁定库存| n4
 ```
 
+## AI Agent Skill
+
+工具内置一个面向 AI Agent 的技能包（`agent-skill/`），让 AI 按本工具可导入的格式输出 Mermaid 图表，并在输出前用校验脚本自检。
+
+- **获取**：点击右上角「使用帮助」→「保存 Skill 包到目录」，选择目标目录后保存为 `mermaid-designer-format/`（含 `SKILL.md`、`scripts/check.mjs`、`README.md`）。
+- **内容**：`SKILL.md` 说明九类图表的格式规范、转义规则与各 Agent 安装提示词；`scripts/check.mjs` 是零依赖、跨平台的 Node 校验脚本。
+- **安装**：把 `mermaid-designer-format/` 复制到对应 Agent 的技能目录（如 `~/.codebuddy/skills/`、`~/.claude/skills/`、`.cursor/skills/`）。
+- **维护**：修改 `agent-skill/` 下的源文件后，运行 `node agent-skill/gen-pack.mjs` 重新生成嵌入的 `js/skill-pack.js`。
+
+校验脚本用法：
+
+```bash
+node scripts/check.mjs 图表.md            # 自动识别类型并校验
+node scripts/check.mjs --type class a.mmd # 指定类型
+node scripts/check.mjs --json 图表.md     # JSON 输出
+```
+
 ## 九类图表与导出格式
 
 | 图表类型 | 可创建元素 | 连线类型 | Mermaid 输出 |
@@ -225,12 +243,14 @@ mermaid-digram-designer/
 ├── css/
 │   └── app.css           # 样式、主题变量与响应式规则
 ├── icon/                 # 应用图标：app-icon.png（页面与 README 引用）、app-icon.ico（exe 与安装包图标）
+├── agent-skill/          # AI Agent Skill 包：SKILL.md（格式规范与安装提示词）、scripts/check.mjs（校验脚本）、gen-pack.mjs（生成嵌入文件）
 ├── js/
 │   ├── app.js            # 应用主逻辑：菜单、页签、缩放、选择、导入导出
 │   ├── render.js         # SVG 渲染层
 │   ├── chart-*.js        # 九类图表各自的模型、默认内容、渲染与序列化
 │   ├── mermaid.js        # Mermaid 代码的解析与生成
 │   ├── project.js        # 工程模型、.mdd 读写、目录写入与草稿
+│   ├── skill-pack.js     # 嵌入的 Skill 包内容（由 agent-skill/gen-pack.mjs 生成）
 │   ├── i18n.js           # 多语言运行时
 │   ├── locales/          # en / es / de / ja / el / ru 词典（中文为源文案）
 │   └── util.js           # DOM/SVG 工具、几何计算、下载与主题辅助
