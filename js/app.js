@@ -900,12 +900,20 @@
   function downloadProjectFile() {
     if (!project) return;
     var fileName = Project.sanitize(project.name) + '.mdd';
-    U.downloadText(fileName, JSON.stringify(Project.serialize(project), null, 2), 'application/json;charset=utf-8');
-    location = { file: null, fileName: fileName, dirName: '', rootName: '', downloadOnly: true };
-    Project.clearDirty(project);
-    persistDraft();
-    updateDirtyUI();
-    toast(I18n.t('已下载工程文件「%s」，之后可用「打开工程」继续编辑', fileName));
+    var text = JSON.stringify(Project.serialize(project), null, 2);
+    U.saveText(fileName, text, 'application/json;charset=utf-8', EXPORT_FILTERS.mdd).then(function (res) {
+      if (!res || res.canceled) return;
+      Project.clearDirty(project);
+      // 桌面版记住用户选定的文件位置，之后「保存工程」直接写回同一文件
+      location = res.downloaded
+        ? { file: null, fileName: fileName, dirName: '', rootName: '', downloadOnly: true }
+        : { file: null, desktop: true, path: res.path || '', fileName: res.fileName || fileName, dirName: '', rootName: '' };
+      persistDraft();
+      updateDirtyUI();
+      toast(I18n.t('已下载工程文件「%s」，之后可用「打开工程」继续编辑', res.fileName || fileName));
+    }, function (err) {
+      toast(I18n.t('导出失败：%s', err && err.message ? err.message : err));
+    });
   }
 
   function autoSaveTick() {
@@ -1231,13 +1239,9 @@
       '</svg>';
     if (color) icon.style.color = color;
     if (window.U && U.menuIconWithPlus) icon.innerHTML = U.menuIconWithPlus(icon.innerHTML);
-    var text = document.createElement('span');
-    text.className = 'label';
-    text.textContent = label;
     btn.setAttribute('data-tip', label);
     btn.setAttribute('aria-label', label);
     btn.appendChild(icon);
-    btn.appendChild(text);
     return btn;
   }
 
@@ -4817,6 +4821,7 @@
 
   function copyPageMermaid() {
     if (!project || !state) return;
+    if (editing) commitEditor();
     var text;
     try {
       text = pageMermaidText();
@@ -4829,14 +4834,17 @@
 
   function downloadPageMermaidMd() {
     if (!project || !state) return;
+    if (editing) commitEditor();
     var page = currentPage();
     var name = Project.sanitize((page && page.name) || Project.typeName(type)) + '.md';
+    var text;
     try {
-      U.downloadText(name, pageMermaidText(), 'text/markdown;charset=utf-8');
-      toast(I18n.t('已导出当前页到 %s', name));
+      text = pageMermaidText();
     } catch (err) {
-      toast(I18n.t('导出失败：%s', err && err.message ? err.message : err));
+      toast('当前页暂不支持导出 Mermaid');
+      return;
     }
+    saveExportText(name, text, 'text/markdown;charset=utf-8', EXPORT_FILTERS.md, '已导出当前页到 %s');
   }
 
   // 导入弹窗：优先自动读取剪贴板填入，也可手动粘贴后导入
@@ -5019,6 +5027,26 @@
 
   /* ---------------- png ---------------- */
 
+  // 页面导出的文件类型过滤器，只在桌面外壳的原生保存对话框里生效
+  var EXPORT_FILTERS = {
+    png: [{ name: 'PNG 图片', extensions: ['png'] }],
+    svg: [{ name: 'SVG 图片', extensions: ['svg'] }],
+    html: [{ name: 'HTML 页面', extensions: ['html'] }],
+    md: [{ name: 'Markdown 文件', extensions: ['md'] }],
+    mdd: [{ name: 'Mermaid 工程', extensions: ['mdd'] }]
+  };
+
+  // 页面导出统一收口：桌面版弹原生保存对话框，浏览器版走下载；成功后提示，取消时不提示
+  function saveExportText(name, content, mime, filters, successLabel) {
+    U.saveText(name, content, mime, filters).then(function (res) {
+      if (!res || res.canceled) return;
+      // 桌面版用户可在对话框里改名，提示按实际保存的文件名显示
+      toast(I18n.t(successLabel, res.fileName || name));
+    }, function (err) {
+      toast(I18n.t('导出失败：%s', err && err.message ? err.message : err));
+    });
+  }
+
   function buildExportSvg() {
     if (!state) return null;
     var prevSel = sel;
@@ -5074,28 +5102,30 @@
   }
 
   function exportSVG() {
+    if (editing) commitEditor();
     var data = buildExportSvg();
     if (!data) return;
     var name = Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.svg';
-    U.downloadText(name, '<?xml version="1.0" encoding="UTF-8"?>\n' + data.xml, 'image/svg+xml;charset=utf-8');
+    saveExportText(name, '<?xml version="1.0" encoding="UTF-8"?>\n' + data.xml, 'image/svg+xml;charset=utf-8', EXPORT_FILTERS.svg, '已导出 SVG');
     data.restore();
-    toast('已导出 SVG');
   }
 
   function exportHTML() {
+    if (editing) commitEditor();
     var data = buildExportSvg();
     if (!data) return;
     var title = (currentPage() && currentPage().name) || Project.typeName(type);
     var bg = U.palette().exportBg || '#ffffff';
     var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + U.escapeHtml(title) + '</title><style>html,body{margin:0;min-height:100%;background:' + bg + ';}body{display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;}svg{max-width:100%;height:auto;display:block;}</style></head><body>' + data.xml + '</body></html>';
-    U.downloadText(Project.sanitize(title) + '.html', html, 'text/html;charset=utf-8');
+    saveExportText(Project.sanitize(title) + '.html', html, 'text/html;charset=utf-8', EXPORT_FILTERS.html, '已导出 HTML');
     data.restore();
-    toast('已导出 HTML');
   }
 
   function exportPNG() {
+    if (editing) commitEditor();
     var data = buildExportSvg();
     if (!data) return;
+    var name = Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.png';
     var width = data.width;
     var height = data.height;
     var exportBg = U.palette().exportBg || '#ffffff';
@@ -5113,9 +5143,17 @@
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       if (canvas.toBlob) {
         canvas.toBlob(function (blob) {
-          if (blob) U.downloadBlob(Project.sanitize((currentPage() && currentPage().name) || Project.typeName(type)) + '.png', blob);
-          else toast('PNG 导出失败');
           data.restore();
+          if (!blob) {
+            toast('PNG 导出失败');
+            return;
+          }
+          U.saveBlob(name, blob, EXPORT_FILTERS.png).then(function (res) {
+            if (!res || res.canceled) return;
+            toast('已导出 PNG');
+          }, function (err) {
+            toast(I18n.t('导出失败：%s', err && err.message ? err.message : err));
+          });
         }, 'image/png');
       } else {
         toast('当前浏览器不支持 PNG 导出');

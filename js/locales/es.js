@@ -407,6 +407,7 @@ window.I18nData.es = {
   '导出页面到 .html': 'Exportar página a .html',
   '已导出 SVG': 'SVG exportado',
   '已导出 HTML': 'HTML exportado',
+  '已导出 PNG': 'PNG exportado',
 
   // ---- 新增图表类型：流程图 / 状态机 / ER / 类图 ----
   '流程图': 'Diagrama de flujo',

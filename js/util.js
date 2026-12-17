@@ -488,6 +488,48 @@
     }, 120);
   }
 
+  // 桌面外壳（Electron）不弹浏览器的下载确认，主进程会把下载静默写进系统下载目录。
+  // preload 暴露 saveFile 后，导出一律改走主进程的原生保存对话框；浏览器版仍走下载。
+  function hasDesktopSaver() {
+    return !!(global.mddDesktop && typeof global.mddDesktop.saveFile === 'function');
+  }
+
+  function saveText(filename, text, mime, filters) {
+    if (!hasDesktopSaver()) {
+      downloadText(filename, text, mime);
+      return Promise.resolve({ canceled: false, downloaded: true });
+    }
+    return global.mddDesktop.saveFile({
+      name: filename,
+      text: String(text == null ? '' : text),
+      filters: filters || []
+    });
+  }
+
+  // 二进制（如 PNG 截图）转 base64 交给主进程写盘，避免 blob 下载绕过保存对话框
+  function saveBlob(filename, blob, filters) {
+    if (!hasDesktopSaver()) {
+      downloadBlob(filename, blob);
+      return Promise.resolve({ canceled: false, downloaded: true });
+    }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var dataUrl = String(reader.result || '');
+        var comma = dataUrl.indexOf(',');
+        global.mddDesktop.saveFile({
+          name: filename,
+          base64: comma >= 0 ? dataUrl.slice(comma + 1) : '',
+          filters: filters || []
+        }).then(resolve, reject);
+      };
+      reader.onerror = function () {
+        reject(reader.error || new Error('读取导出数据失败'));
+      };
+      reader.readAsDataURL(blob);
+    });
+  }
+
   function escapeHtml(text) {
     return String(text == null ? '' : text)
       .replace(/&/g, '&amp;')
@@ -520,6 +562,8 @@
     mermaidText: mermaidText,
     downloadText: downloadText,
     downloadBlob: downloadBlob,
+    saveText: saveText,
+    saveBlob: saveBlob,
     escapeHtml: escapeHtml
   };
 })(window);

@@ -426,6 +426,7 @@ window.I18nData.en = {
   '导出页面到 .html': 'Export page to .html',
   '已导出 SVG': 'SVG exported',
   '已导出 HTML': 'HTML exported',
+  '已导出 PNG': 'PNG exported',
   // ---- 新增图表类型：流程图 / 状态机 / ER / 类图 ----
   '流程图': 'Flowchart',
   '状态机': 'State diagram',

@@ -415,6 +415,29 @@ function registerFileBridge() {
     return { canceled: false, dir: base, count: written };
   });
 
+  // 页面导出（PNG/SVG/HTML/MD）：浏览器下载在桌面外壳里会被静默写进系统下载目录，
+  // 这里改成原生保存对话框，由用户决定保存位置
+  ipcMain.handle("mdd:save-file", async function (_event, payload) {
+    const data = payload || {};
+    const name = path.basename(String(data.name || "export"));
+    const filters = (Array.isArray(data.filters) ? data.filters : []).filter(function (item) {
+      return item && Array.isArray(item.extensions) && item.extensions.length;
+    });
+    const options = {
+      title: "导出文件",
+      defaultPath: path.join(app.getPath("downloads"), name)
+    };
+    if (filters.length) options.filters = filters;
+    const picked = await dialog.showSaveDialog(mainWindow, options);
+    if (picked.canceled || !picked.filePath) return { canceled: true };
+    if (typeof data.base64 === "string") {
+      await fs.promises.writeFile(picked.filePath, Buffer.from(data.base64, "base64"));
+    } else {
+      await fs.promises.writeFile(picked.filePath, String(data.text || ""), "utf8");
+    }
+    return { canceled: false, path: picked.filePath, fileName: path.basename(picked.filePath) };
+  });
+
   // 把 .mdd 的打开方式指向本程序（写 HKCU，无需管理员）。
   // 便携版进程自身运行在临时解压目录，必须用启动器的真实路径
   ipcMain.handle("mdd:associate", async function () {
@@ -519,6 +542,9 @@ contextBridge.exposeInMainWorld("mddDesktop", {
   },
   exportFiles: function (payload) {
     return ipcRenderer.invoke("mdd:export-files", payload);
+  },
+  saveFile: function (payload) {
+    return ipcRenderer.invoke("mdd:save-file", payload);
   },
   onExternalOpen: function (callback) {
     if (typeof callback !== "function") return;

@@ -407,6 +407,7 @@ window.I18nData.de = {
   '导出页面到 .html': 'Seite als .html exportieren',
   '已导出 SVG': 'SVG exportiert',
   '已导出 HTML': 'HTML exportiert',
+  '已导出 PNG': 'PNG exportiert',
 
   // ---- Flowchart / State / ER / Class diagram types ----
   '流程图': 'Flussdiagramm',
