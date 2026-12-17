@@ -541,6 +541,64 @@
     return { count: result.entries.length, skipped: result.skipped, dirName: '' };
   }
 
+  /* ---------------- Skill 包导出（任意文件树） ---------------- */
+
+  // files: [{ path: 'SKILL.md', content: '...' }, { path: 'scripts/check.mjs', ... }]
+  function splitPackagePath(pathStr) {
+    var idx = String(pathStr || '').lastIndexOf('/');
+    return { dir: idx >= 0 ? String(pathStr).slice(0, idx) : '', name: String(pathStr).slice(idx + 1) };
+  }
+
+  async function getOrCreateSubdir(dirHandle, relPath) {
+    if (!relPath) return dirHandle;
+    var current = dirHandle;
+    var parts = relPath.split('/').filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      current = await current.getDirectoryHandle(parts[i], { create: true });
+    }
+    return current;
+  }
+
+  async function exportSkillToDirectory(dirName, files) {
+    assertNotDesktop('Skill 包导出');
+    var root = await global.showDirectoryPicker({ id: 'skill-save', mode: 'readwrite' });
+    var dir = await root.getDirectoryHandle(dirName, { create: true });
+    for (var i = 0; i < files.length; i++) {
+      var parts = splitPackagePath(files[i].path);
+      var target = await getOrCreateSubdir(dir, parts.dir);
+      var file = await target.getFileHandle(parts.name, { create: true });
+      await writeText(file, files[i].content);
+    }
+    return { count: files.length, dirName: dirName };
+  }
+
+  async function exportSkillToDesktop(dirName, files) {
+    var res = await global.mddDesktop.exportFiles({
+      dirName: dirName,
+      files: files.map(function (f) {
+        var parts = splitPackagePath(f.path);
+        return { dir: parts.dir, name: parts.name, text: f.content };
+      })
+    });
+    if (!res || res.canceled) {
+      var cancel = new Error('已取消导出');
+      cancel.name = 'AbortError';
+      throw cancel;
+    }
+    return { count: res.count || files.length, dirName: res.dir || dirName };
+  }
+
+  function exportSkillByDownload(dirName, files) {
+    var prefix = sanitize(dirName);
+    files.forEach(function (f, index) {
+      var parts = splitPackagePath(f.path);
+      setTimeout(function () {
+        U.downloadText(prefix + '-' + parts.name, f.content, 'text/plain;charset=utf-8');
+      }, index * 180);
+    });
+    return { count: files.length, dirName: '' };
+  }
+
   /* ---------------- 会话草稿 ---------------- */
 
   function saveDraft(project, location) {
@@ -656,6 +714,9 @@
     exportToDirectory: exportToDirectory,
     exportToDesktop: exportToDesktop,
     exportByDownload: exportByDownload,
+    exportSkillToDirectory: exportSkillToDirectory,
+    exportSkillToDesktop: exportSkillToDesktop,
+    exportSkillByDownload: exportSkillByDownload,
     saveDraft: saveDraft,
     loadDraft: loadDraft,
     clearDraft: clearDraft,

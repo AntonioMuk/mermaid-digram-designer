@@ -788,6 +788,17 @@ kbd {
   font-weight: 600;
 }
 
+.help-skill-note {
+  margin: 0 0 10px;
+  color: #5b6d86;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.help-skill-actions {
+  display: flex;
+  gap: 10px;
+}
+
 .empty-note {
   color: var(--muted);
   font-size: 12.5px;
@@ -866,6 +877,7 @@ html[data-theme="dark"] .help-section code,
 html[data-theme="dark"] kbd { background: #1b2637; border-color: #2a3a52; color: #a9c1e6; }
 html[data-theme="dark"] .help-card { background: #121a26; border-color: #223047; }
 html[data-theme="dark"] .help-card p { color: #9fb1c9; }
+html[data-theme="dark"] .help-skill-note { color: #9fb1c9; }
 
 /* ---------- brand menu / status project ---------- */
 .menu-btn {

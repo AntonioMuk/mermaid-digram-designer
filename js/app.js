@@ -984,6 +984,36 @@
     })();
   }
 
+  // 保存 AI Agent Skill 包（格式规范 + 校验脚本）到用户所选目录
+  function saveSkillPack() {
+    var pack = global.SkillPack;
+    if (!pack || !Array.isArray(pack.files) || !pack.files.length) {
+      toast('Skill 包内容缺失，无法保存');
+      return;
+    }
+    (async function () {
+      try {
+        var desktop = Project.canUseDesktop();
+        var direct = Project.canUseFS();
+        var result = desktop
+          ? await Project.exportSkillToDesktop(pack.dirName, pack.files)
+          : (direct ? await Project.exportSkillToDirectory(pack.dirName, pack.files) : Project.exportSkillByDownload(pack.dirName, pack.files));
+        var message = (desktop || direct)
+          ? '已保存 AI Skill 包到目录「' + result.dirName + '」（含 SKILL.md 与校验脚本）'
+          : '已下载 ' + result.count + ' 个 Skill 文件（当前浏览器不支持写目录）';
+        toast(message);
+      } catch (err) {
+        if (Project.isCancel(err)) return;
+        if (!Project.canUseFS() && !Project.canUseDesktop()) {
+          toast('保存失败：' + Project.friendlyError(err));
+          return;
+        }
+        var fallback = Project.exportSkillByDownload(pack.dirName, pack.files);
+        toast('无法写入所选目录，已改为下载 ' + fallback.count + ' 个文件');
+      }
+    })();
+  }
+
   async function restoreSession() {
     var draft = Project.loadDraft();
     if (!draft) {
@@ -5113,6 +5143,10 @@
       '<div class="help-card"><h4>数据流图 <span class="help-badge">实体 / 过程 / 存储</span></h4><p>右键创建外部实体、处理过程和存储，拖动圆点建立数据流。</p></div>',
       '<div class="help-card"><h4>框架图 <span class="help-badge">层 / 模块</span></h4><p>右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。</p></div>',
       '</div>',
+      '<div class="help-section"><h3>AI Agent Skill 包</h3>',
+      '<p class="help-skill-note">为 AI 助手提供本工具可导入的 Mermaid 格式规范与校验脚本，可保存到 CodeBuddy / Claude Code / Cursor 等 Agent 的技能目录，让 AI 直接按规范生成图表。</p>',
+      '<div class="help-skill-actions"><button type="button" class="btn primary" id="btn-save-skill">保存 Skill 包到目录</button></div>',
+      '</div>',
       '<div class="help-section"><h3>通用操作</h3><ul>',
       '<li>双击图形或连线编辑文字；Delete 键删除选中项</li>',
       '<li>选中数据流图 / 框架图 / 用例图的连线后，两端圆点可在图形边缘微调落点；拖到其他图形上松手即改接起点或终点，松手处不是可连接的图形则保持原连接</li>',
@@ -5122,6 +5156,13 @@
       '</ul></div>'
     ].join('');
     openModal({ title: '使用帮助', body: body, actions: [{ label: '知道了', primary: true }] });
+    var saveSkillBtn = body.querySelector('#btn-save-skill');
+    if (saveSkillBtn) {
+      saveSkillBtn.addEventListener('click', function () {
+        closeModal();
+        saveSkillPack();
+      });
+    }
   }
 
   function clearChart() {
