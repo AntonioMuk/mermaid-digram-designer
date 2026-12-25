@@ -1,0 +1,38 @@
+{
+  "name": "mermaid-designer",
+  "version": "2.0.0",
+  "description": "Mermaid 图表设计器 AI 技能插件：标准化 Mermaid 图表绘制、.mdd 工程生成、读取、校验与修复，内置设计器同源解析与自动布局引擎。",
+  "author": {
+    "name": "mermaid-digram-designer"
+  },
+  "license": "MIT",
+  "keywords": [
+    "mermaid",
+    "mdd",
+    "diagram",
+    "architecture",
+    "flowchart",
+    "sequence",
+    "skills",
+    "layout"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Mermaid Designer",
+    "shortDescription": "标准化 Mermaid 绘图与 .mdd 工程生成、读取、校验",
+    "longDescription": "面向 Mermaid 图表设计器的技能插件：按九类图表规范生成可导入的 Mermaid 代码；把 Mermaid 或多页结构编译为原生 .mdd 工程（多图表类型、多画布页、自动布局与视图适配）；读取 .mdd 生成可读摘要或导出 Mermaid；校验、修复结构问题并按需重排布局。",
+    "developerName": "mermaid-digram-designer",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "按设计器格式为这个系统画一张框架图",
+      "把这些 Mermaid 图表写入 final-harness.mdd",
+      "读取并解释这个 .mdd 工程里有哪些图"
+    ],
+    "brandColor": "#2F6FED",
+    "screenshots": []
+  }
+}

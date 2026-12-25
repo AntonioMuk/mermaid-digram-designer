@@ -992,7 +992,7 @@
     })();
   }
 
-  // 保存 AI Agent Skill 包（格式规范 + 校验脚本）到用户所选目录
+  // 保存 AI Agent Skill 插件（路由技能 + 4 个子技能与共享引擎）到用户所选目录
   function saveSkillPack() {
     var pack = global.SkillPack;
     if (!pack || !Array.isArray(pack.files) || !pack.files.length) {
@@ -1007,7 +1007,7 @@
           ? await Project.exportSkillToDesktop(pack.dirName, pack.files)
           : (direct ? await Project.exportSkillToDirectory(pack.dirName, pack.files) : Project.exportSkillByDownload(pack.dirName, pack.files));
         var message = (desktop || direct)
-          ? '已保存 AI Skill 包到目录「' + result.dirName + '」（含 SKILL.md 与校验脚本）'
+          ? '已保存 AI Skill 插件到目录「' + result.dirName + '」（含路由技能、4 个子技能与脚本）'
           : '已下载 ' + result.count + ' 个 Skill 文件（当前浏览器不支持写目录）';
         toast(message);
       } catch (err) {
@@ -5182,7 +5182,7 @@
       '<div class="help-card"><h4>框架图 <span class="help-badge">层 / 模块</span></h4><p>右键创建层；在层内右键添加模块，拖动圆点建立调用或数据流。</p></div>',
       '</div>',
       '<div class="help-section"><h3>AI Agent Skill 包</h3>',
-      '<p class="help-skill-note">为 AI 助手提供本工具可导入的 Mermaid 格式规范与校验脚本，可保存到 CodeBuddy / Claude Code / Cursor 等 Agent 的技能目录，让 AI 直接按规范生成图表。</p>',
+      '<p class="help-skill-note">为 AI 助手提供本工具可导入的 Mermaid 格式规范与校验脚本，并支持生成、读取、校验与修复 .mdd 工程文件（多图表类型、多画布页与自动布局），可保存为插件目录供 Agent 直接加载。</p>',
       '<div class="help-skill-actions"><button type="button" class="btn primary" id="btn-save-skill">保存 Skill 包到目录</button></div>',
       '</div>',
       '<div class="help-section"><h3>通用操作</h3><ul>',

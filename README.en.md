@@ -46,7 +46,7 @@ It addresses a few concrete problems:
 | Auto layout | One-click layout for hierarchy, use case, sequence, data flow, flowchart, state, ER and class diagrams; the framework canvas is free-form |
 | Alignment and distribution | In framework diagrams, multi-selected nodes can be dragged together and aligned left/right/top/bottom, centered horizontally/vertically, or distributed with equal horizontal/vertical spacing |
 | Appearance and language | Light/dark theme; seven UI languages: Chinese, English, Español, Deutsch, 日本語, Ελληνικά, Русский |
-| AI Agent Skill | The help dialog can save an Agent Skill package (Mermaid format spec for all nine diagram types + a zero-dependency checker script) for CodeBuddy / Claude Code / Cursor and similar agents |
+| AI Agent Skill | The help dialog saves a Superpowers-style skill plugin (router skill + 4 sub-skills): Mermaid format rules and checker, `.mdd` generation/append, reading and Mermaid export, validation/repair/relayout |
 | Shortcuts | `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+Z` / `Ctrl+Y` undo/redo, `Delete`, wheel to zoom; framework diagrams also support alignment/distribution shortcuts |
 
 ## Quick start
@@ -195,19 +195,25 @@ flowchart TD
 
 ## AI Agent Skill
 
-The app bundles a skill package (`agent-skill/`) for AI agents, so they can emit Mermaid diagrams in a format this editor can import and self-check the result before returning it.
+The app bundles a Superpowers-style plugin (`agent-skill/`) for AI agents: one router skill plus four sub-skills that emit Mermaid in this editor's import format and can also generate, read, validate and repair `.mdd` project files (multiple diagram types, multiple pages, native canvas state and automatic layout).
 
-- **Get it** — click **Help** in the top bar → **Save Skill package to folder**, then choose a target folder; it is saved as `mermaid-designer-format/` (`SKILL.md`, `scripts/check.mjs`, `README.md`).
-- **Contents** — `SKILL.md` documents the format rules, escaping and install prompts for all nine diagram types; `scripts/check.mjs` is a zero-dependency, cross-platform Node checker.
-- **Install** — copy `mermaid-designer-format/` into your agent's skills folder (e.g. `~/.codebuddy/skills/`, `~/.claude/skills/`, `.cursor/skills/`).
-- **Maintain** — after editing files under `agent-skill/`, run `node agent-skill/gen-pack.mjs` to regenerate the embedded `js/skill-pack.js`.
+- **Get it** — click **Help** in the top bar → **Save Skill package to folder**, then choose a target folder; it is saved as `mermaid-designer/` (with `.trae-plugin/plugin.json`, `skills/`, `lib/`, `references/`, `README.md`).
+- **Contents**:
+  - `skills/using-mermaid-designer/`: router skill that dispatches to sub-skills;
+  - `mermaid-diagram-format`: format rules for all nine diagram types plus `scripts/check.mjs`;
+  - `mdd-project-builder`: `scripts/build-mdd.mjs` compiles Mermaid or a multi-page spec into `.mdd` using the editor's own parser and auto-layout engine, with merge and add-page modes;
+  - `mdd-project-reader`: `scripts/read-mdd.mjs` prints readable summaries, structured JSON, or per-page Mermaid;
+  - `mdd-project-doctor`: `scripts/doctor.mjs` validates `.mdd` structure, applies deterministic repairs, and re-runs auto layout by diagram type.
+- **Install** — copy the whole `mermaid-designer/` folder into your agent's plugins folder (e.g. `~/.trae-cn/plugins/`); for single-skill environments keep the full tree and load `skills/using-mermaid-designer/SKILL.md`.
+- **Maintain** — after editing `agent-skill/` or the core scripts under `js/`, run `node agent-skill/gen-pack.mjs` to refresh the engine copies in `agent-skill/lib/engine/` and regenerate the embedded `js/skill-pack.js`.
 
-Checker usage:
+Common commands (run from the repository root):
 
 ```bash
-node scripts/check.mjs diagram.md         # auto-detect type and validate
-node scripts/check.mjs --type class a.mmd # force a type
-node scripts/check.mjs --json diagram.md  # JSON output
+node agent-skill/skills/mermaid-diagram-format/scripts/check.mjs diagram.md
+node agent-skill/skills/mdd-project-builder/scripts/build-mdd.mjs --help
+node agent-skill/skills/mdd-project-reader/scripts/read-mdd.mjs final-harness.mdd --brief
+node agent-skill/skills/mdd-project-doctor/scripts/doctor.mjs final-harness.mdd
 ```
 
 ## Diagram types and export format
@@ -250,7 +256,7 @@ mermaid-digram-designer/
 ├── css/
 │   └── app.css           # styles, theme variables and responsive rules
 ├── icon/                 # app icon: app-icon.png (page and README), app-icon.ico (exe and installer icon)
-├── agent-skill/          # AI Agent Skill package: SKILL.md (format spec & install prompts), scripts/check.mjs (checker), gen-pack.mjs (generates the embedded bundle)
+├── agent-skill/          # AI Agent Skill plugin: router skill + 4 sub-skills, .trae-plugin/plugin.json, lib/ (shared library & engine copies), references/mdd-schema.md, gen-pack.mjs
 ├── js/
 │   ├── app.js            # menus, tabs, zoom, selection, import/export
 │   ├── render.js         # SVG rendering layer

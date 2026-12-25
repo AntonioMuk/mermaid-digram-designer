@@ -46,7 +46,7 @@ Mermaid Designer 是一个完全运行在浏览器中的可视化图表编辑器
 | 自动排列 | 层次图、用例图、时序图、数据流图、流程图、状态机、实体关系图、类图支持一键重排；框架图为自由画布 |
 | 对齐与分布 | 框架图多选节点后支持左/右/上/下对齐、水平/垂直居中、水平/纵向等间距分布 |
 | 外观与语言 | 明亮/黑暗主题；中文、English、Español、Deutsch、日本語、Ελληνικά、Русский 七种界面语言 |
-| AI Agent Skill | 帮助弹窗可保存 Agent Skill 包（九类图表的 Mermaid 格式规范 + 零依赖校验脚本），供 CodeBuddy / Claude Code / Cursor 等 AI 助手按本工具格式生成图表 |
+| AI Agent Skill | 帮助弹窗可保存 Superpowers 风格技能插件（路由技能 + 4 个子技能）：标准化 Mermaid 绘图与校验、.mdd 工程生成/追加、读取与 Mermaid 导出、结构校验/修复/重排 |
 | 快捷键 | `Ctrl+S` 保存、`Ctrl+Shift+S` 另存为、`Ctrl+Z` / `Ctrl+Y` 撤销重做、`Delete` 删除、滚轮缩放；框架图另有多选对齐快捷键 |
 
 ## 快速开始
@@ -195,19 +195,25 @@ flowchart TD
 
 ## AI Agent Skill
 
-工具内置一个面向 AI Agent 的技能包（`agent-skill/`），让 AI 按本工具可导入的格式输出 Mermaid 图表，并在输出前用校验脚本自检。
+工具内置一个面向 AI Agent 的 Superpowers 风格插件（`agent-skill/`）：一个路由技能加四个子技能，既能按本工具格式输出 Mermaid 图表，也能直接生成、读取、校验和修复 `.mdd` 工程文件（多图表类型、多画布页、原生画布状态与自动布局）。
 
-- **获取**：点击右上角「使用帮助」→「保存 Skill 包到目录」，选择目标目录后保存为 `mermaid-designer-format/`（含 `SKILL.md`、`scripts/check.mjs`、`README.md`）。
-- **内容**：`SKILL.md` 说明九类图表的格式规范、转义规则与各 Agent 安装提示词；`scripts/check.mjs` 是零依赖、跨平台的 Node 校验脚本。
-- **安装**：把 `mermaid-designer-format/` 复制到对应 Agent 的技能目录（如 `~/.codebuddy/skills/`、`~/.claude/skills/`、`.cursor/skills/`）。
-- **维护**：修改 `agent-skill/` 下的源文件后，运行 `node agent-skill/gen-pack.mjs` 重新生成嵌入的 `js/skill-pack.js`。
+- **获取**：点击右上角「使用帮助」→「保存 Skill 包到目录」，选择目标目录后保存为 `mermaid-designer/`（含 `.trae-plugin/plugin.json`、`skills/`、`lib/`、`references/`、`README.md`）。
+- **内容**：
+  - `skills/using-mermaid-designer/`：路由技能，按任务分派子技能；
+  - `mermaid-diagram-format`：九类图表的 Mermaid 格式规范与 `scripts/check.mjs` 校验脚本；
+  - `mdd-project-builder`：`scripts/build-mdd.mjs` 把 Mermaid 或多页 spec 编译为 `.mdd`（调用设计器同源解析与自动布局引擎，自动适配视图），支持合并与追加页面；
+  - `mdd-project-reader`：`scripts/read-mdd.mjs` 输出工程摘要、结构化 JSON 或每页 Mermaid 代码；
+  - `mdd-project-doctor`：`scripts/doctor.mjs` 校验 `.mdd` 结构、确定性修复并按图表类型重新自动布局。
+- **安装**：把整个 `mermaid-designer/` 目录放入所用 Agent 的插件目录（如 `~/.trae-cn/plugins/`）；单技能环境请保留整棵目录后加载 `skills/using-mermaid-designer/SKILL.md`。
+- **维护**：修改 `agent-skill/` 或 `js/` 核心脚本后，运行 `node agent-skill/gen-pack.mjs` 同步 `agent-skill/lib/engine/` 引擎副本并重新生成嵌入的 `js/skill-pack.js`。
 
-校验脚本用法：
+常用脚本（在仓库根目录执行）：
 
 ```bash
-node scripts/check.mjs 图表.md            # 自动识别类型并校验
-node scripts/check.mjs --type class a.mmd # 指定类型
-node scripts/check.mjs --json 图表.md     # JSON 输出
+node agent-skill/skills/mermaid-diagram-format/scripts/check.mjs 图表.md
+node agent-skill/skills/mdd-project-builder/scripts/build-mdd.mjs --help
+node agent-skill/skills/mdd-project-reader/scripts/read-mdd.mjs final-harness.mdd --brief
+node agent-skill/skills/mdd-project-doctor/scripts/doctor.mjs final-harness.mdd
 ```
 
 ## 九类图表与导出格式
@@ -250,7 +256,7 @@ mermaid-digram-designer/
 ├── css/
 │   └── app.css           # 样式、主题变量与响应式规则
 ├── icon/                 # 应用图标：app-icon.png（页面与 README 引用）、app-icon.ico（exe 与安装包图标）
-├── agent-skill/          # AI Agent Skill 包：SKILL.md（格式规范与安装提示词）、scripts/check.mjs（校验脚本）、gen-pack.mjs（生成嵌入文件）
+├── agent-skill/          # AI Agent Skill 插件：路由技能 + 4 个子技能、.trae-plugin/plugin.json、lib/（共享库与引擎副本）、references/mdd-schema.md、gen-pack.mjs
 ├── js/
 │   ├── app.js            # 应用主逻辑：菜单、页签、缩放、选择、导入导出
 │   ├── render.js         # SVG 渲染层

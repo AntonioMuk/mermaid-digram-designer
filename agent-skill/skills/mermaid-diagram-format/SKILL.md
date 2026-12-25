@@ -1,40 +1,43 @@
 ---
-name: mermaid-designer-format
-description: 生成符合「Mermaid 图表设计器」可导入格式的 Mermaid 图表，并在输出前用校验脚本检查。当用户要求画层次图、用例图、框架图、数据流图、时序图、流程图、状态机、实体关系图、类图，或要求"生成 mermaid""导出 mermaid 代码""按设计器格式输出图表"时使用。
+name: mermaid-diagram-format
+description: 生成符合「Mermaid 图表设计器」可导入格式的 Mermaid 图表，并在输出前用校验脚本检查。当用户要求画层次图、用例图、框架图、数据流图、时序图、流程图、状态机、实体关系图、类图，或要求“生成 mermaid”“导出 mermaid 代码”“按设计器格式输出图表”时使用。
 license: MIT
 metadata:
   author: mermaid-digram-designer
-  version: "1.0"
+  version: "2.0"
 ---
 
 # Mermaid 图表设计器格式规范
 
-本 Skill 让 AI 生成「Mermaid 图表设计器」能直接导入编辑的 Mermaid 代码。该设计器支持九类图表，导入时按首行关键字识别类型，并要求代码符合对应语法；不符合会提示切换类型或无法导入。
+本技能让 AI 生成「Mermaid 图表设计器」能直接导入编辑的 Mermaid 代码。该设计器支持九类图表，导入时按首行关键字识别类型，并要求代码符合对应语法；不符合会提示切换类型或无法导入。
+
+如果需要把图表写入 `.mdd` 工程文件，完成本技能后交给 `mdd-project-builder`：它会把每页 Mermaid 代码解析成设计器原生画布状态并自动布局。
 
 ## 核心规则（务必遵守）
 
 1. **首行必须是类型关键字**：`sequenceDiagram` / `stateDiagram-v2` / `erDiagram` / `classDiagram` / `flowchart <方向>`（或 `graph <方向>`）。
-2. **不支持的类型直接拒绝**：`gantt`、`pie`、`journey`、`mindmap`、`timeline`、`gitGraph` 等无法导入。若用户要画这类图，请说明该设计器不支持。
+2. **不支持的类型直接拒绝**：`gantt`、`pie`、`journey`、`mindmap`、`timeline`、`gitGraph`、`kanban`、`architecture-beta`、`block-beta`、`zenuml`、`c4`、`requirementDiagram` 等无法导入。若用户要画这类图，请说明该设计器不支持。
 3. **节点文本引号与转义**：文本一律放在双引号 `"..."` 内；文本中的 `"` 写成 `'`，`|` 写成 `/`，换行写成空格（设计器导出时即如此转义）。
 4. **节点 ID**：用简短英文/数字 ID（如 `n1`、`A`、`CUSTOMER`），ID 与文本分离；不要用中文作 ID。
 5. **缩进**：子图/分组内内容缩进两个空格；`subgraph ... end`、`state X { ... }`、`class X { ... }`、实体 `{ ... }`、时序分组 `loop ... end` 必须成对出现。
-6. **输出前必须校验**：调用本目录下的 `scripts/check.mjs` 检查，存在错误（exit code 1）时先修正再输出。
+6. **先校验再输出**：把图表写入文件后，调用本技能目录下的 `scripts/check.mjs` 检查；退出码为 1 时先修正再输出。
+7. **分层/用例/框架/数据流的选择**：这四类在 Mermaid 里都写成 `flowchart`，设计器需要显式类型才能正确归类——树形矩形层级用「层次图」，参与者 `(["…"])` 用「用例图」，`subgraph` 层包模块用「框架图」，处理 `(("…"))` + 存储 `[("…")]` 用「数据流图」。仅写 Mermaid 代码时可按结构选择语法；写入 `.mdd` 时必须在 spec 的 `type` 中写 `hierarchy` / `usecase` / `framework` / `dfd`。
 
 ## 校验脚本
 
 ```bash
-node agent-skill/scripts/check.mjs 文件.md          # 自动识别类型
-node agent-skill/scripts/check.mjs --type class 文件.mmd   # 指定类型
-node agent-skill/scripts/check.mjs --json 文件.md         # JSON 输出（供程序读取）
+node <plugin>/skills/mermaid-diagram-format/scripts/check.mjs diagram.md           # 自动识别类型
+node <plugin>/skills/mermaid-diagram-format/scripts/check.mjs --type class a.mmd  # 指定类型
+node <plugin>/skills/mermaid-diagram-format/scripts/check.mjs --json diagram.md    # JSON 输出（供程序读取）
 ```
 
-校验脚本零依赖（仅需 Node.js ≥ 14），跨平台可运行。输出含行号的错误/提示；退出码 0 表示通过，1 表示有错误。
+校验脚本零依赖（仅需 Node.js ≥ 14），跨平台可运行。输出含行号的错误/提示；退出码 `0` 表示通过，`1` 表示有错误。`<plugin>` 为本插件根目录（当前仓库中为 `agent-skill/`）。
 
 ## 九类图表格式
 
 ### 1. 层次图（flowchart TD）
 
-树形层级，节点为矩形，边为箭头。
+树形层级，节点为矩形，边为箭头。设计器类型 key：`hierarchy`。
 
 ```mermaid
 flowchart TD
@@ -47,7 +50,7 @@ flowchart TD
 
 ### 2. 用例图（flowchart LR）
 
-参与者用 `(["名称"])`，用例用 `(("名称"))`；关联 `---`，泛化 `==>`，包含/扩展 `-.->|«include»|` / `-.->|«extend»|`。
+参与者用 `(["名称"])`，用例用 `(("名称"))`；关联 `---`，泛化 `==>`，包含/扩展 `-.->|«include»|` / `-.->|«extend»|`。设计器类型 key：`usecase`（系统边界只在画布中存在，不随 Mermaid 导出）。
 
 ```mermaid
 flowchart LR
@@ -60,7 +63,7 @@ flowchart LR
 
 ### 3. 框架图（flowchart TB + subgraph）
 
-层用 `subgraph L1["层名"] ... end` 嵌套，模块为矩形节点，调用 `-->`，数据流 `-.->`。
+层用 `subgraph L1["层名"] ... end` 嵌套，模块为矩形节点，调用 `-->`，数据流 `-.->`。设计器类型 key：`framework`。
 
 ```mermaid
 flowchart TB
@@ -75,7 +78,7 @@ flowchart TB
 
 ### 4. 数据流图（flowchart LR）
 
-外部实体 `["名称"]`，处理过程 `(("名称"))`，数据存储 `[("名称")]`，分组 `subgraph`，数据流 `-->|标签|`。
+外部实体 `["名称"]`，处理过程 `(("名称"))`，数据存储 `[("名称")]`，分组 `subgraph`，数据流 `-->|标签|`。设计器类型 key：`dfd`。
 
 ```mermaid
 flowchart LR
@@ -87,6 +90,8 @@ flowchart LR
 ```
 
 ### 5. 时序图（sequenceDiagram）
+
+设计器类型 key：`sequence`。
 
 ```mermaid
 sequenceDiagram
@@ -105,7 +110,7 @@ sequenceDiagram
 
 ### 6. 流程图（flowchart TD/LR/RL/BT）
 
-节点形状（文本放引号内）：
+设计器类型 key：`flowchart`。节点形状（文本放引号内）：
 
 | 形状 | 写法 | 形状 | 写法 |
 | --- | --- | --- | --- |
@@ -130,6 +135,8 @@ flowchart TD
 
 ### 7. 状态机（stateDiagram-v2）
 
+设计器类型 key：`state`。
+
 ```mermaid
 stateDiagram-v2
   [*] --> 待支付
@@ -142,6 +149,8 @@ stateDiagram-v2
 要点：起始/结束 `[*]`；普通状态 `state "名称" as 别名` 或直接 `名称`；迁移 `A --> B : 标签`；复合状态 `state 复合 { ... }`；并发 `--`；选择 `state x <<choice>>`、分叉 `<<fork>>`、汇合 `<<join>>`；备注 `note left/right of 状态 : 文本`。
 
 ### 8. 实体关系图（erDiagram）
+
+设计器类型 key：`er`。
 
 ```mermaid
 erDiagram
@@ -157,6 +166,8 @@ erDiagram
 
 ### 9. 类图（classDiagram）
 
+设计器类型 key：`class`。
+
 ```mermaid
 classDiagram
   direction LR
@@ -168,33 +179,13 @@ classDiagram
   class Dog {
     +bark() void
   }
-  Dog --|> Animal : 实现
+  Dog --|> Animal : 继承
 ```
 
 要点：`class 类名 { ... }` 内写 `<<interface>>`/`<<abstract>>` 注解、属性、方法；命名空间 `namespace 名称 { ... }`；关系：继承 `--|>`、实现 `..|>`、组合 `*--`、聚合 `o--`、关联 `-->`、依赖 `..>`、双向 `--`；多重度写在关系两端引号内 `A "1" -- "*" B`；备注 `note for 类名 "文本"`。
 
-## 安装提示词
+## 后续交接
 
-把本目录（`agent-skill/`，内含 `SKILL.md` 与 `scripts/check.mjs`）放入目标 Agent 的技能目录即可。按 Agent 选择对应说明：
-
-### CodeBuddy（本工具）
-
-将本目录复制到 `~/.codebuddy/skills/mermaid-designer-format/`（Windows 为 `C:\Users\<用户>\.codebuddy\skills\mermaid-designer-format\`），或直接对 CodeBuddy 说：「安装 mermaid-designer-format 技能，目录在 agent-skill/」。也可在工具的「使用帮助」弹窗点击「保存 Skill 包到目录」直接导出。
-
-### Claude Code / Claude Agent
-
-复制到 `~/.claude/skills/mermaid-designer-format/`，然后说：「use the mermaid-designer-format skill」。
-
-### Cursor
-
-复制到项目根 `.cursor/skills/mermaid-designer-format/`，或把 `SKILL.md` 内容作为 `.cursor/rules/mermaid-format.mdc` 规则文件。
-
-### 其他 Agent（通用）
-
-让 Agent 先读 `SKILL.md`，并始终用 `node scripts/check.mjs` 校验输出。示例提示词：
-
-```
-请先阅读 agent-skill/SKILL.md 的 Mermaid 格式规范。生成图表后，运行
-`node agent-skill/scripts/check.mjs --json 输出文件.md` 校验，存在错误就修正，
-确保退出码为 0 后再给出最终结果。不要输出 gantt/pie/mindmap 等不支持的类型。
-```
+- 需要写入或更新 `.mdd` 工程：使用 `mdd-project-builder`，不要手写 `.mdd` JSON。
+- 需要校验已有 `.mdd` 或修复排版：使用 `mdd-project-doctor`。
+- 需要查看 `.mdd` 内容或导出其中某页的 Mermaid：使用 `mdd-project-reader`。
