@@ -99,14 +99,18 @@ npx serve .
 
 # 依赖损坏或需要升级依赖时，强制清空重装
 .\package-windows.bat -Clean
+
+# 额外构建 Windows 7 兼容包（Electron 22，独立依赖目录与产物目录）
+.\package-windows.bat -Win7
 ```
 
 常用参数：
 
 | 参数 | 作用 |
 | --- | --- |
-| `-Clean` | 删除 `.desktop-build` / `.desktop-dist` 并重新安装依赖（默认复用，不重装） |
+| `-Clean` | 删除对应变体的构建目录 / 输出目录并重新安装依赖（默认复用，不重装） |
 | `-NoSetup` | 只构建便携 EXE，不生成安装包（旧名 `-SkipInstaller`） |
+| `-Win7` | 构建 Windows 7 / 8 / 8.1 兼容变体：使用 Electron 22.3.27，依赖与产物放在 `.desktop-build-win7`、`.desktop-dist-win7` 与 `releases\*-win7.exe`，不影响主线 Electron 33 构建 |
 | `-ElectronMirror <url>` | Electron 二进制下载镜像，默认 `https://npmmirror.com/mirrors/electron/`；传空字符串则使用 GitHub |
 | `-Version 1.2.0` | 指定版本号 |
 | `-Registry <url>` | 指定 npm registry |
@@ -116,22 +120,25 @@ npx serve .
 
 ```powershell
 .\build-installer.bat
+.\build-installer.bat -Win7   # 复用 .desktop-dist-win7 的便携 EXE，生成 Win7 变体安装包
 ```
 
-需要 `.desktop-dist\MermaidDesigner-portable.exe` 已存在，否则会提示先运行 `package-windows.bat`。安装包内含 `.desktop-dist` 的那份 exe，所以便携版更新后需要重新执行这一步。
+需要 `.desktop-dist\MermaidDesigner-portable.exe`（Win7 变体为 `.desktop-dist-win7\MermaidDesigner-portable-win7.exe`）已存在，否则会提示先运行 `package-windows.bat`。安装包内含对应输出目录的那份 exe，所以便携版更新后需要重新执行这一步。
 
 产物：
 
-- 便携 EXE：`.desktop-dist\MermaidDesigner-portable.exe`
-- 安装包：`releases\MermaidDesigner-Setup-<版本>.exe`
+- 便携 EXE：`.desktop-dist\MermaidDesigner-portable.exe`（Win7 变体：`.desktop-dist-win7\MermaidDesigner-portable-win7.exe`）
+- 安装包：`releases\MermaidDesigner-Setup-<版本>.exe`（Win7 变体：`releases\MermaidDesigner-Setup-<版本>-win7.exe`）
 
-安装器允许选择安装位置，并在该位置下创建 `mermaid-digram-designer` 目录，只复制或替换应用 EXE。桌面快捷方式默认勾选，安装时可在“组件选择”页面取消。
+运行系统要求：主线构建面向 Windows 10 及以上（Electron 33，Chromium 130）；Win7 变体面向 64 位 Windows 7 SP1 / 8 / 8.1（Electron 22，Chromium 108），需要系统已安装 SHA-2 签名支持等常规更新。Electron 22 已停止安全更新，仅在必须支持旧系统时使用。
 
-桌面外壳在打包层放开文件打开/保存、目录写入、剪贴板和下载权限；页面导出（`.png` / `.svg` / `.html` / `.md`）与「下载工程文件（.mdd）」都会弹出原生保存对话框，由用户决定保存位置。`.desktop-build`、`.desktop-dist` 和 `releases` 都是构建产物，已加入 `.gitignore`。
+安装器允许选择安装位置，并在该位置下创建 `mermaid-digram-designer` 目录（Win7 变体为 `mermaid-digram-designer-win7`，应用 EXE 为 `MermaidDesigner-Win7.exe`），只复制或替换应用 EXE。桌面快捷方式默认勾选，安装时可在“组件选择”页面取消。两个变体安装目录互相独立，可在同一台机器共存。
+
+桌面外壳在打包层放开文件打开/保存、目录写入、剪贴板和下载权限；页面导出（`.png` / `.svg` / `.html` / `.md`）与「下载工程文件（.mdd）」都会弹出原生保存对话框，由用户决定保存位置。`.desktop-build`、`.desktop-build-win7`、`.desktop-dist`、`.desktop-dist-win7` 和 `releases` 都是构建产物，已加入 `.gitignore`。
 
 桌面版支持双击 `.mdd` 直接打开工程：主菜单 →「将 .mdd 文件关联到本软件…」会把打开方式写到当前用户注册表（HKCU，无需管理员），之后双击、或用“打开方式”选择本程序都能打开；把单个 `.mdd` 拖到 EXE/快捷方式图标上也会打开。已有工程未保存时同样弹出确认。若关联指向旧位置的 EXE，重新执行一次该菜单项即可更新。便携版升级换目录后需要重新关联。
 
-`build-installer.bat` 也接受 `-Version`、`-PortableExe`、`-OutputDir` 参数，需要指定别的源或输出位置时这样用：
+`build-installer.bat` 也接受 `-Version`、`-PortableExe`、`-OutputDir`、`-Win7` 参数，需要指定别的源或输出位置时这样用：
 
 ```powershell
 .\build-installer.bat 1.1.0 -PortableExe D:\build\MermaidDesigner-portable.exe

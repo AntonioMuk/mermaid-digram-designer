@@ -12,6 +12,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+set "WIN7="
+for %%A in (%*) do if /I "%%~A"=="-Win7" set "WIN7=1"
+
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0package-windows.ps1" %*
 if errorlevel 1 (
   echo.
@@ -21,7 +24,12 @@ if errorlevel 1 (
 )
 
 echo.
-echo Portable EXE:
-echo   %~dp0.desktop-dist\MermaidDesigner-portable.exe
+if defined WIN7 (
+  echo Portable EXE:
+  echo   %~dp0.desktop-dist-win7\MermaidDesigner-portable-win7.exe
+) else (
+  echo Portable EXE:
+  echo   %~dp0.desktop-dist\MermaidDesigner-portable.exe
+)
 if defined INTERACTIVE pause
 exit /b 0

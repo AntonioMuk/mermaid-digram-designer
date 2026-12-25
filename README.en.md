@@ -99,14 +99,18 @@ The repository includes a self-contained Electron packaging script that does not
 
 # Force a clean rebuild after dependency changes or a broken install
 .\package-windows.bat -Clean
+
+# Also build the Windows 7 compatible package (Electron 22, separate dependency and output folders)
+.\package-windows.bat -Win7
 ```
 
 Common options:
 
 | Option | Purpose |
 | --- | --- |
-| `-Clean` | Delete `.desktop-build` / `.desktop-dist` and reinstall dependencies (reused by default) |
+| `-Clean` | Delete the build / output folders of the selected variant and reinstall dependencies (reused by default) |
 | `-NoSetup` | Skip installer generation and build only the portable EXE (old name `-SkipInstaller`) |
+| `-Win7` | Build the Windows 7 / 8 / 8.1 compatible variant with Electron 22.3.27; dependencies and outputs go to `.desktop-build-win7`, `.desktop-dist-win7` and `releases\*-win7.exe`, leaving the mainline Electron 33 build untouched |
 | `-ElectronMirror <url>` | Mirror for the Electron binary, default `https://npmmirror.com/mirrors/electron/`; pass `""` to use GitHub |
 | `-Version 1.2.0` | Set the build version |
 | `-Registry <url>` | Override the npm registry |
@@ -116,22 +120,25 @@ Rebuild the installer only (reuses the existing portable EXE, no repackaging and
 
 ```powershell
 .\build-installer.bat
+.\build-installer.bat -Win7   # reuse the .desktop-dist-win7 portable EXE and build the Win7 variant installer
 ```
 
-This requires `.desktop-dist\MermaidDesigner-portable.exe` to exist; otherwise the script asks you to run `package-windows.bat` first. The installer embeds that exact EXE, so rerun it after the portable build changes.
+This requires `.desktop-dist\MermaidDesigner-portable.exe` (or `.desktop-dist-win7\MermaidDesigner-portable-win7.exe` for the Win7 variant) to exist; otherwise the script asks you to run `package-windows.bat` first. The installer embeds that exact EXE, so rerun it after the portable build changes.
 
 Outputs:
 
-- Portable EXE: `.desktop-dist\MermaidDesigner-portable.exe`
-- Installer: `releases\MermaidDesigner-Setup-<version>.exe`
+- Portable EXE: `.desktop-dist\MermaidDesigner-portable.exe` (Win7 variant: `.desktop-dist-win7\MermaidDesigner-portable-win7.exe`)
+- Installer: `releases\MermaidDesigner-Setup-<version>.exe` (Win7 variant: `releases\MermaidDesigner-Setup-<version>-win7.exe`)
 
-The installer lets the user choose an install location, creates a `mermaid-digram-designer` directory there, and copies or replaces only the application EXE. The desktop shortcut is selected by default and can be cleared on the “Select Components” page.
+System requirements: the mainline build targets Windows 10 and later (Electron 33, Chromium 130); the Win7 variant targets 64-bit Windows 7 SP1 / 8 / 8.1 (Electron 22, Chromium 108) and requires the usual system updates such as SHA-2 code signing support. Electron 22 no longer receives security updates, so use the variant only when older systems are mandatory.
 
-The desktop wrapper enables file open/save, directory write, clipboard and download permissions at the packaging layer. Page exports (`.png` / `.svg` / `.html` / `.md`) and “Download project file (.mdd)” open a native save dialog so the user picks the destination. `.desktop-build`, `.desktop-dist` and `releases` are build artifacts and are ignored by Git.
+The installer lets the user choose an install location, creates a `mermaid-digram-designer` directory there (Win7 variant: `mermaid-digram-designer-win7`, application EXE `MermaidDesigner-Win7.exe`), and copies or replaces only the application EXE. The desktop shortcut is selected by default and can be cleared on the “Select Components” page. The two variants install side by side independently.
+
+The desktop wrapper enables file open/save, directory write, clipboard and download permissions at the packaging layer. Page exports (`.png` / `.svg` / `.html` / `.md`) and “Download project file (.mdd)” open a native save dialog so the user picks the destination. `.desktop-build`, `.desktop-build-win7`, `.desktop-dist`, `.desktop-dist-win7` and `releases` are build artifacts and are ignored by Git.
 
 The desktop build can open `.mdd` files directly: main menu → “Associate .mdd files with this app…” writes the association to the current user registry (HKCU, no admin rights needed), after which double-clicking a file or choosing this app in “Open with” works. Dropping a single `.mdd` onto the EXE or a shortcut also opens it. If the current project has unsaved changes, the same confirmation dialog appears. Re-run the menu item when the EXE moves to a new path.
 
-`build-installer.bat` also accepts `-Version`, `-PortableExe` and `-OutputDir`, for a different source or output location:
+`build-installer.bat` also accepts `-Version`, `-PortableExe`, `-OutputDir` and `-Win7`, for a different source or output location:
 
 ```powershell
 .\build-installer.bat 1.1.0 -PortableExe D:\build\MermaidDesigner-portable.exe

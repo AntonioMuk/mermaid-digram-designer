@@ -1,14 +1,31 @@
 param(
   [string]$Version = "1.0.1",
   [string]$PortableExe = "",
-  [string]$OutputDir = "releases"
+  [string]$OutputDir = "releases",
+  # Build the Windows 7 variant: it uses the Win7 portable EXE and installs into its own folder.
+  [switch]$Win7
 )
 
 $ErrorActionPreference = "Stop"
 
 $Root = $PSScriptRoot
+if ($Win7) {
+  $VariantSuffix = "-win7"
+  $AppFolder = "mermaid-digram-designer-win7"
+  $AppExeName = "MermaidDesigner-Win7.exe"
+  $RegKey = "Mermaid Designer Win7"
+  $ShortcutName = "Mermaid Designer Win7"
+  $DefaultPortable = Join-Path $Root ".desktop-dist-win7\MermaidDesigner-portable-win7.exe"
+} else {
+  $VariantSuffix = ""
+  $AppFolder = "mermaid-digram-designer"
+  $AppExeName = "MermaidDesigner.exe"
+  $RegKey = "Mermaid Designer"
+  $ShortcutName = "Mermaid Designer"
+  $DefaultPortable = Join-Path $Root ".desktop-dist\MermaidDesigner-portable.exe"
+}
 if (-not $PortableExe) {
-  $PortableExe = Join-Path $Root ".desktop-dist\MermaidDesigner-portable.exe"
+  $PortableExe = $DefaultPortable
 }
 if (-not [System.IO.Path]::IsPathRooted($PortableExe)) {
   $PortableExe = Join-Path $Root $PortableExe
@@ -41,8 +58,14 @@ if (-not $makensis) {
   throw "NSIS makensis.exe was not found. Run package-windows.ps1 once to populate the electron-builder cache, or install NSIS."
 }
 
-$outFile = Join-Path $OutputDir "MermaidDesigner-Setup-$Version.exe"
+$outFile = Join-Path $OutputDir "MermaidDesigner-Setup-$Version$VariantSuffix.exe"
+$isOwnVariant = {
+  param([System.IO.FileInfo]$File)
+  if ($Win7) { return $File.Name -like "*-win7.exe" }
+  return $File.Name -notlike "*-win7.exe"
+}
 Get-ChildItem -LiteralPath $OutputDir -Filter "MermaidDesigner-Setup-*.exe" -File -ErrorAction SilentlyContinue |
+  Where-Object { & $isOwnVariant $_ } |
   ForEach-Object {
     try { Remove-Item -LiteralPath $_.FullName -Force }
     catch { Write-Warning ("Could not remove old installer: " + $_.FullName) }
@@ -59,14 +82,14 @@ __SETUP_ICON__!include "MUI2.nsh"
 Name "Mermaid Designer"
 OutFile "__OUTFILE__"
 InstallDir "$LOCALAPPDATA\Programs"
-InstallDirRegKey HKCU "Software\Mermaid Designer" "InstallDir"
+InstallDirRegKey HKCU "Software\__REG_KEY__" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "Mermaid Designer"
 
 !define MUI_ABORTWARNING
-!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose the base install location. The installer creates the mermaid-digram-designer subdirectory and places the application EXE inside it."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\mermaid-digram-designer\MermaidDesigner.exe"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose the base install location. The installer creates the __APP_FOLDER__ subdirectory and places the application EXE inside it."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\__APP_FOLDER__\__APP_EXE__"
 !define MUI_FINISHPAGE_RUN_TEXT "Run Mermaid Designer"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -82,25 +105,25 @@ LangString NAME_SEC_APP ${LANG_SIMPCHINESE} "Mermaid Designer application"
 LangString NAME_SEC_APP ${LANG_ENGLISH} "Mermaid Designer application"
 LangString NAME_SEC_DESKTOP ${LANG_SIMPCHINESE} "Create desktop shortcut"
 LangString NAME_SEC_DESKTOP ${LANG_ENGLISH} "Create desktop shortcut"
-LangString DESC_SEC_APP ${LANG_SIMPCHINESE} "Install Mermaid Designer into the mermaid-digram-designer folder under the selected location."
-LangString DESC_SEC_APP ${LANG_ENGLISH} "Install Mermaid Designer into the mermaid-digram-designer folder under the selected location."
+LangString DESC_SEC_APP ${LANG_SIMPCHINESE} "Install Mermaid Designer into the __APP_FOLDER__ folder under the selected location."
+LangString DESC_SEC_APP ${LANG_ENGLISH} "Install Mermaid Designer into the __APP_FOLDER__ folder under the selected location."
 LangString DESC_SEC_DESKTOP ${LANG_SIMPCHINESE} "Create a Mermaid Designer shortcut on the desktop. Selected by default; clear it to skip."
 LangString DESC_SEC_DESKTOP ${LANG_ENGLISH} "Create a Mermaid Designer shortcut on the desktop. Selected by default; clear it to skip."
 
 Section "$(NAME_SEC_APP)" SEC_APP
   SectionIn RO
   SetShellVarContext current
-  CreateDirectory "$INSTDIR\mermaid-digram-designer"
-  SetOutPath "$INSTDIR\mermaid-digram-designer"
-  IfFileExists "$INSTDIR\mermaid-digram-designer\MermaidDesigner.exe" 0 +2
-    Delete "$INSTDIR\mermaid-digram-designer\MermaidDesigner.exe"
-  File "/oname=MermaidDesigner.exe" "__PORTABLE_EXE__"
-  WriteRegStr HKCU "Software\Mermaid Designer" "InstallDir" "$INSTDIR"
+  CreateDirectory "$INSTDIR\__APP_FOLDER__"
+  SetOutPath "$INSTDIR\__APP_FOLDER__"
+  IfFileExists "$INSTDIR\__APP_FOLDER__\__APP_EXE__" 0 +2
+    Delete "$INSTDIR\__APP_FOLDER__\__APP_EXE__"
+  File "/oname=__APP_EXE__" "__PORTABLE_EXE__"
+  WriteRegStr HKCU "Software\__REG_KEY__" "InstallDir" "$INSTDIR"
 SectionEnd
 
 Section "$(NAME_SEC_DESKTOP)" SEC_DESKTOP
   SetShellVarContext current
-  CreateShortCut "$DESKTOP\Mermaid Designer.lnk" "$INSTDIR\mermaid-digram-designer\MermaidDesigner.exe"
+  CreateShortCut "$DESKTOP\__SHORTCUT__.lnk" "$INSTDIR\__APP_FOLDER__\__APP_EXE__"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
@@ -120,7 +143,7 @@ SectionEnd
     Write-Warning ("Setup icon not found: " + $setupIcon + ". The installer will use the default NSIS icon.")
   }
 
-  $nsi = $nsi.Replace("__OUTFILE__", $outFile).Replace("__PORTABLE_EXE__", $PortableExe).Replace("__SETUP_ICON__", $iconDirective)
+  $nsi = $nsi.Replace("__OUTFILE__", $outFile).Replace("__PORTABLE_EXE__", $PortableExe).Replace("__SETUP_ICON__", $iconDirective).Replace("__APP_FOLDER__", $AppFolder).Replace("__APP_EXE__", $AppExeName).Replace("__REG_KEY__", $RegKey).Replace("__SHORTCUT__", $ShortcutName)
   $nsiPath = Join-Path $workDir "installer.nsi"
   $utf8Bom = New-Object System.Text.UTF8Encoding($true)
   [System.IO.File]::WriteAllText($nsiPath, $nsi, $utf8Bom)
@@ -131,7 +154,7 @@ SectionEnd
   if (-not (Test-Path $outFile)) { throw "Installer output was not created: $outFile" }
 
   Get-ChildItem -LiteralPath $OutputDir -Filter "MermaidDesigner-Setup-*.exe" -File |
-    Where-Object { $_.FullName -ne $outFile } |
+    Where-Object { $_.FullName -ne $outFile -and (& $isOwnVariant $_) } |
     ForEach-Object {
       try { Remove-Item -LiteralPath $_.FullName -Force }
       catch { Write-Warning ("Could not remove old installer: " + $_.FullName) }

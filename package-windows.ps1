@@ -14,7 +14,9 @@ param(
   [switch]$WrapperOnly,
   # Kept for backwards compatibility; reusing dependencies is now the default.
   [Alias("SkipInstall")]
-  [switch]$ReuseDeps
+  [switch]$ReuseDeps,
+  # Build a Windows 7 compatible package with Electron 22 instead of Electron 33.
+  [switch]$Win7
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,8 +31,23 @@ if ($ReuseDeps) {
 }
 
 $Root = $PSScriptRoot
-$BuildDir = Join-Path $Root ".desktop-build"
-$DistDir = Join-Path $Root ".desktop-dist"
+# Mainline builds target Windows 10+ with Electron 33. Electron 22 is the last release
+# supporting Windows 7 / 8 / 8.1, so the Win7 variant pins it exactly and keeps its own
+# dependency folder and output folder to avoid mixing the two Electron binaries.
+if ($Win7) {
+  $VariantLabel = "Win7"
+  $BuildDir = Join-Path $Root ".desktop-build-win7"
+  $DistDir = Join-Path $Root ".desktop-dist-win7"
+  $ElectronSpec = "22.3.27"
+  $ArtifactName = "MermaidDesigner-portable-win7.exe"
+} else {
+  $VariantLabel = "Win10+"
+  $BuildDir = Join-Path $Root ".desktop-build"
+  $DistDir = Join-Path $Root ".desktop-dist"
+  $ElectronSpec = "^33.0.0"
+  $ArtifactName = "MermaidDesigner-portable.exe"
+}
+if ($ElectronMirror) { $env:ELECTRON_MIRROR = $ElectronMirror }
 $AppDir = Join-Path $BuildDir "web"
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
@@ -130,12 +147,12 @@ $electronExe = Join-Path $BuildDir "node_modules\electron\dist\electron.exe"
 $depsReady = (Test-Path $builderCmd) -and (Test-Path $electronExe)
 
 if ($Clean) {
-  Write-Step "Cleaning .desktop-build and .desktop-dist (dependencies will be reinstalled)"
+  Write-Step ("Cleaning " + $BuildDir + " and " + $DistDir + " (dependencies will be reinstalled)")
   Remove-BuildOutput $BuildDir
   Remove-BuildOutput $DistDir
   $depsReady = $false
 } elseif (-not $WrapperOnly) {
-  Write-Step "Cleaning previous build output (.desktop-dist)"
+  Write-Step ("Cleaning previous build output (" + $DistDir + ")")
   Remove-BuildOutput $DistDir
 }
 
@@ -162,16 +179,20 @@ const fs = require("fs");
 
 const WEB_ROOT = path.join(__dirname, "web");
 
+// Electron 22（Win7 兼容版）没有 protocol.handle，也没有 stream 权限，这里按能力选择实现。
+const HAS_PROTOCOL_HANDLE = typeof protocol.handle === "function";
+const APP_SCHEME_PRIVILEGES = {
+  standard: true,
+  secure: true,
+  supportFetchAPI: true,
+  corsEnabled: true
+};
+if (HAS_PROTOCOL_HANDLE) APP_SCHEME_PRIVILEGES.stream = true;
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "app",
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      corsEnabled: true,
-      stream: true
-    }
+    privileges: APP_SCHEME_PRIVILEGES
   }
 ]);
 
@@ -461,36 +482,80 @@ function registerFileBridge() {
   });
 }
 
-function registerAppProtocol() {
-  const mimeTypes = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".ico": "image/x-icon",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2"
-  };
+const APP_MIME_TYPES = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2"
+};
 
-  protocol.handle("app", function (request) {
-    const requestUrl = new URL(request.url);
-    let pathname = decodeURIComponent(requestUrl.pathname || "/");
-    if (!pathname || pathname === "/") pathname = "/index.html";
-    const filePath = path.normalize(path.join(WEB_ROOT, pathname.replace(/^[/\\]+/, "")));
-    if (filePath !== WEB_ROOT && !filePath.startsWith(WEB_ROOT + path.sep)) {
-      return new Response("Forbidden", { status: 403 });
-    }
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      return new Response("Not found", { status: 404 });
-    }
-    const mime = mimeTypes[path.extname(filePath).toLowerCase()] || "application/octet-stream";
-    return new Response(fs.readFileSync(filePath), {
-      headers: { "Content-Type": mime }
+// 只有这些文本类响应才附带 charset=utf-8；Electron 22 的 registerBufferProtocol 要求
+// mimeType 不带参数（带 `; charset=` 会把 HTML 降级成纯文本渲染），charset 需单独给出。
+const APP_TEXT_MIME_TYPES = {
+  "text/html": true,
+  "text/javascript": true,
+  "text/css": true,
+  "application/json": true
+};
+
+// 解析 app:// 请求到 web 目录内的文件，返回状态码或（状态 200 时的）文件路径、MIME 与是否文本类型。
+function resolveAppRequest(requestUrl) {
+  const requestUrlObj = new URL(requestUrl);
+  let pathname = decodeURIComponent(requestUrlObj.pathname || "/");
+  if (!pathname || pathname === "/") pathname = "/index.html";
+  const filePath = path.normalize(path.join(WEB_ROOT, pathname.replace(/^[/\\]+/, "")));
+  if (filePath !== WEB_ROOT && !filePath.startsWith(WEB_ROOT + path.sep)) {
+    return { status: 403 };
+  }
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return { status: 404 };
+  }
+  const mimeType = APP_MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream";
+  return {
+    status: 200,
+    filePath: filePath,
+    mimeType: mimeType,
+    isText: !!APP_TEXT_MIME_TYPES[mimeType]
+  };
+}
+
+function registerAppProtocol() {
+  if (HAS_PROTOCOL_HANDLE) {
+    protocol.handle("app", function (request) {
+      const resolved = resolveAppRequest(request.url);
+      if (resolved.status === 403) return new Response("Forbidden", { status: 403 });
+      if (resolved.status === 404) return new Response("Not found", { status: 404 });
+      const contentType = resolved.isText ? resolved.mimeType + "; charset=utf-8" : resolved.mimeType;
+      return new Response(fs.readFileSync(resolved.filePath), {
+        headers: { "Content-Type": contentType }
+      });
     });
+    return;
+  }
+  // Electron 22：registerBufferProtocol 内联文件内容，错误码对应 net::ERR_ACCESS_DENIED / ERR_FILE_NOT_FOUND。
+  protocol.registerBufferProtocol("app", function (request, callback) {
+    const resolved = resolveAppRequest(request.url);
+    if (resolved.status === 403) {
+      callback({ error: -10 });
+      return;
+    }
+    if (resolved.status === 404) {
+      callback({ error: -6 });
+      return;
+    }
+    const response = {
+      mimeType: resolved.mimeType,
+      data: fs.readFileSync(resolved.filePath)
+    };
+    if (resolved.isText) response.charset = "utf-8";
+    callback(response);
   });
 }
 
@@ -569,7 +634,7 @@ $packageJson = @'
     "dist": "electron-builder --win portable --x64"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
+    "electron": "__ELECTRON_SPEC__",
     "electron-builder": "^25.0.0"
   },
   "build": {
@@ -578,7 +643,7 @@ $packageJson = @'
     "asar": true,
     "compression": "normal",
     "directories": {
-      "output": "../.desktop-dist"
+      "output": "__DIST_OUTPUT__"
     },
     "files": [
       "main.js",
@@ -594,7 +659,7 @@ $packageJson = @'
           "arch": ["x64"]
         }
       ],
-      "artifactName": "MermaidDesigner-portable.exe"
+      "artifactName": "__ARTIFACT_NAME__"
     }
   }
 }
@@ -603,7 +668,7 @@ $packageJson = @'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "main.js"), $mainJs, $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $BuildDir "preload.js"), $preloadJs, $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $BuildDir "package.json"), $packageJson.Replace("__VERSION__", $Version), $utf8NoBom)
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "package.json"), $packageJson.Replace("__VERSION__", $Version).Replace("__ELECTRON_SPEC__", $ElectronSpec).Replace("__ARTIFACT_NAME__", $ArtifactName).Replace("__DIST_OUTPUT__", "../" + (Split-Path -Leaf $DistDir)), $utf8NoBom)
 
 # Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI, which turns the Chinese
 # strings in main.js into mojibake and can break the generated file. Fail loudly instead.
@@ -614,7 +679,7 @@ foreach ($generated in @("main.js", "preload.js")) {
   }
 }
 
-Write-Step "Electron wrapper written to .desktop-build"
+Write-Step ("Electron wrapper (" + $VariantLabel + ") written to " + $BuildDir)
 
 if ($WrapperOnly) {
   Write-Host "WrapperOnly specified; skipped npm install and EXE build."
@@ -625,17 +690,16 @@ Push-Location $BuildDir
 try {
   if (-not $depsReady) {
     Write-Step ("Installing Electron build dependencies from " + $Registry + " (one time only)")
-    if ($ElectronMirror) { $env:ELECTRON_MIRROR = $ElectronMirror }
     npm install --registry $Registry --no-audit --no-fund --loglevel=error
     if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
   } else {
-    Write-Step "Reusing dependencies already present in .desktop-build (use -Clean to reinstall)"
+    Write-Step ("Reusing dependencies already present in " + $BuildDir + " (use -Clean to reinstall)")
   }
 
   $builder = Join-Path $BuildDir "node_modules\.bin\electron-builder.cmd"
   if (-not (Test-Path $builder)) { throw "electron-builder is missing. Run the script with -Clean to install dependencies." }
 
-  Write-Step "Building portable Windows EXE (this can take a few minutes, keep the window open)"
+  Write-Step ("Building portable Windows EXE (" + $VariantLabel + ", this can take a few minutes, keep the window open)")
   & $builder --win portable --x64
   if ($LASTEXITCODE -ne 0) { throw "electron-builder failed." }
 } finally {
@@ -655,8 +719,9 @@ Write-Host "Double-click the EXE to run. Portable data is stored next to the EXE
 if (-not $NoSetup) {
   $installerScript = Join-Path $Root "build-installer.ps1"
   if (Test-Path $installerScript) {
-    Write-Step "Building NSIS installer (releases\MermaidDesigner-Setup-$Version.exe)"
-    & $installerScript -Version $Version -PortableExe $exe.FullName -OutputDir (Join-Path $Root "releases")
+    $setupName = "MermaidDesigner-Setup-$Version" + $(if ($Win7) { "-win7" } else { "" }) + ".exe"
+    Write-Step ("Building NSIS installer (releases\" + $setupName + ")")
+    & $installerScript -Version $Version -PortableExe $exe.FullName -OutputDir (Join-Path $Root "releases") -Win7:$Win7
   } else {
     Write-Warning "build-installer.ps1 was not found; skipping installer generation."
   }
