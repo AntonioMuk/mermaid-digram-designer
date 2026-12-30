@@ -152,71 +152,139 @@
       ];
     },
 
+    // 自动排列：按父子关系构建生成树，用按实际宽高计算的紧凑树布局；
+    // 先按文字重算节点尺寸，再让每个子树占用独立横向区间，保证同层节点不重叠、父节点居中于子节点上方。
     autoLayout: function (st) {
-      var nodes = st.nodes;
+      var nodes = st.nodes || [];
       if (!nodes.length) return;
+
+      nodes.forEach(function (n) {
+        global.Render.fitNode(n, chart.nodeKinds[n.kind]);
+      });
+
       var byId = new Map();
-      var children = new Map();
+      var linkTo = new Map();
       var indeg = new Map();
       nodes.forEach(function (n) {
         byId.set(n.id, n);
-        children.set(n.id, []);
+        linkTo.set(n.id, []);
         indeg.set(n.id, 0);
       });
-      st.edges.forEach(function (e) {
+
+      // 去重并忽略自环，避免重复连线干扰层级计算
+      var seen = new Set();
+      (st.edges || []).forEach(function (e) {
+        if (!e || e.from === e.to) return;
         if (!byId.has(e.from) || !byId.has(e.to)) return;
-        children.get(e.from).push(e.to);
+        var key = e.from + '\u0000' + e.to;
+        if (seen.has(key)) return;
+        seen.add(key);
+        linkTo.get(e.from).push(e.to);
         indeg.set(e.to, indeg.get(e.to) + 1);
       });
 
-      var roots = nodes.filter(function (n) { return indeg.get(n.id) === 0; });
-      if (!roots.length) roots = [nodes[0]];
+      // 每个节点只保留一条入边参与排版；多父节点与回边不构成树结构
+      var children = new Map();
+      var roots = [];
+      var visited = new Set();
+      nodes.forEach(function (n) { children.set(n.id, []); });
 
-      var level = new Map();
-      var queue = [];
-      roots.forEach(function (n) {
-        level.set(n.id, 0);
-        queue.push(n.id);
-      });
-      var guard = 0;
-      while (queue.length && guard < 2000) {
-        guard++;
-        var id = queue.shift();
-        var base = level.get(id) || 0;
-        (children.get(id) || []).forEach(function (kid) {
-          if (level.has(kid)) return;
-          level.set(kid, base + 1);
-          queue.push(kid);
-        });
+      function grow(rootId) {
+        roots.push(rootId);
+        visited.add(rootId);
+        var queue = [rootId];
+        var head = 0;
+        while (head < queue.length) {
+          var id = queue[head++];
+          linkTo.get(id).forEach(function (kid) {
+            if (visited.has(kid)) return;
+            visited.add(kid);
+            children.get(id).push(kid);
+            queue.push(kid);
+          });
+        }
       }
-      nodes.forEach(function (n) {
-        if (!level.has(n.id)) level.set(n.id, 0);
+
+      var ordered = nodes.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; });
+      ordered.forEach(function (n) {
+        if (indeg.get(n.id) === 0 && !visited.has(n.id)) grow(n.id);
+      });
+      // 环或独立连通块中没有入度为 0 的节点，按横坐标顺序选起点，确保所有节点都有层级
+      ordered.forEach(function (n) {
+        if (!visited.has(n.id)) grow(n.id);
       });
 
-      var rows = new Map();
-      nodes.forEach(function (n) {
-        var l = level.get(n.id);
-        if (!rows.has(l)) rows.set(l, []);
-        rows.get(l).push(n);
-      });
-
-      var cx = 700;
-      if (nodes.length) {
-        cx = nodes.reduce(function (sum, n) { return sum + n.x; }, 0) / nodes.length;
-      }
-      var gapX = 200;
-      var gapY = 124;
-      var maxLevel = 0;
-      rows.forEach(function (arr, l) {
-        maxLevel = Math.max(maxLevel, l);
-        arr.sort(function (a, b) { return a.x - b.x; });
-        var total = (arr.length - 1) * gapX;
-        arr.forEach(function (n, i) {
-          n.x = U.snap(cx - total / 2 + i * gapX, 2);
-          n.y = U.snap(110 + l * gapY, 2);
+      children.forEach(function (list) {
+        list.sort(function (a, b) {
+          var na = byId.get(a);
+          var nb = byId.get(b);
+          return na.x - nb.x || na.y - nb.y;
         });
       });
-      if (maxLevel > 20) return;
+
+      var GAP_X = 40;
+      var GAP_ROOT = 80;
+      var GAP_Y = 72;
+      var TOP = 110;
+
+      // 自底向上计算每个子树占用的宽度
+      var subtreeW = new Map();
+      function measure(id) {
+        var width = byId.get(id).w;
+        var kids = children.get(id);
+        if (kids.length) {
+          var kidsW = 0;
+          kids.forEach(function (kid, i) {
+            kidsW += measure(kid) + (i ? GAP_X : 0);
+          });
+          width = Math.max(width, kidsW);
+        }
+        subtreeW.set(id, width);
+        return width;
+      }
+      roots.forEach(measure);
+
+      var totalW = 0;
+      roots.forEach(function (rid, i) {
+        totalW += subtreeW.get(rid) + (i ? GAP_ROOT : 0);
+      });
+      var cx = nodes.reduce(function (sum, n) { return sum + n.x; }, 0) / nodes.length;
+      var cursor = cx - totalW / 2;
+
+      var levels = [];
+      function place(id, leftEdge, depth) {
+        var node = byId.get(id);
+        var width = subtreeW.get(id);
+        node.x = U.snap(leftEdge + width / 2, 2);
+        (levels[depth] = levels[depth] || []).push(node);
+        var kids = children.get(id);
+        if (!kids.length) return;
+        var kidsW = 0;
+        kids.forEach(function (kid, i) {
+          kidsW += subtreeW.get(kid) + (i ? GAP_X : 0);
+        });
+        // 子节点整体居中于父节点下方；子节点比父节点宽时父节点仍居中于子节点上方
+        var childLeft = leftEdge + (width - kidsW) / 2;
+        kids.forEach(function (kid) {
+          place(kid, childLeft, depth + 1);
+          childLeft += subtreeW.get(kid) + GAP_X;
+        });
+      }
+      roots.forEach(function (rid) {
+        place(rid, cursor, 0);
+        cursor += subtreeW.get(rid) + GAP_ROOT;
+      });
+
+      // 按每层实际最大高度逐层堆叠，避免多行节点上下重叠
+      var y = TOP;
+      var prevH = 0;
+      for (var d = 0; d < levels.length; d++) {
+        var rowH = 0;
+        levels[d].forEach(function (n) { rowH = Math.max(rowH, n.h); });
+        if (d > 0) y += prevH / 2 + GAP_Y + rowH / 2;
+        levels[d].forEach(function (n) { n.y = U.snap(y, 2); });
+        prevH = rowH;
+      }
     },
 
     mermaid: function (st) {

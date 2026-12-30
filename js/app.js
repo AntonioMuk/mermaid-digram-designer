@@ -195,6 +195,13 @@
     updateDirtyUI();
   }
 
+  // 仅画布平移/缩放等视图变化：写入会话草稿，但不把当前页标记为未保存
+  function saveViewState() {
+    if (!project) return;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 260);
+  }
+
   // 工程级结构变更（改名、页顺序、增删页）不污染单页内容，只标工程脏
   function touchStructure() {
     if (!project) return;
@@ -1450,7 +1457,7 @@
     state.view.y = my - (my - state.view.y) * (nextK / oldK);
     state.view.k = nextK;
     applyView();
-    saveState();
+    saveViewState();
   }
 
   function fitView(silent) {
@@ -1486,7 +1493,7 @@
     applyView();
     // 打开工程/新建页时的自动适应不算用户修改，不点亮未保存标记
     if (silent) persistDraft();
-    else saveState();
+    else saveViewState();
   }
 
   /* ---------------- creation / deletion ---------------- */
@@ -2989,7 +2996,7 @@
       },
       onUp: function () {
         document.body.classList.remove('is-panning');
-        if (!switched) saveState();
+        if (!switched && (state.view.x !== start.vx || state.view.y !== start.vy)) saveViewState();
       }
     });
   }
@@ -4354,7 +4361,7 @@
       state.view.x = rect.width / 2 - center.x;
       state.view.y = rect.height / 2 - center.y;
       applyView();
-      saveState();
+      saveViewState();
     });
 
     refs.chkActivation.addEventListener('change', function () {
